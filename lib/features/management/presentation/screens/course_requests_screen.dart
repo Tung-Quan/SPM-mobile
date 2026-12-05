@@ -39,7 +39,8 @@ class CourseRequestsScreen extends ConsumerWidget {
             ),
           );
         return Scaffold(
-          backgroundColor: Colors.transparent,
+          appBar: AppBar(title: const Text('Yêu cầu khóa học')),
+          backgroundColor: Theme.of(context).colorScheme.surface,
           floatingActionButton: FloatingActionButton.extended(
             onPressed: () => _create(context, ref),
             icon: const Icon(Icons.add_rounded),
@@ -51,10 +52,11 @@ class CourseRequestsScreen extends ConsumerWidget {
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.fromLTRB(20, 20, 20, 100),
               children: [
-                const ManagementPageHeader(
-                  title: 'Yêu cầu khóa học',
-                  subtitle:
-                      'Coordinator/chairman có thể tạo và xử lý yêu cầu theo quyền từ backend.',
+                const Padding(
+                  padding: EdgeInsets.only(bottom: 20),
+                  child: Text(
+                    'Coordinator/chairman có thể tạo và xử lý yêu cầu theo quyền từ backend.',
+                  ),
                 ),
                 if (sorted.isEmpty)
                   const SizedBox(

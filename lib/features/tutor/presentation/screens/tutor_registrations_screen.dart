@@ -65,7 +65,8 @@ class _RegistrationsList extends ConsumerWidget {
       });
 
     return Scaffold(
-      backgroundColor: Colors.transparent,
+      appBar: AppBar(title: const Text('Hồ sơ giảng dạy')),
+      backgroundColor: Theme.of(context).colorScheme.surface,
       body: SafeArea(
         child: RefreshIndicator(
           onRefresh: () async {

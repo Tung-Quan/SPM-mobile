@@ -7,6 +7,34 @@ import 'package:spm_mobile/core/security/token_storage.dart';
 import '../../support/fake_token_storage.dart';
 
 void main() {
+  test(
+    'blocks a request to another origin before attaching saved credentials',
+    () async {
+      final container = ProviderContainer(
+        overrides: [
+          tokenStorageProvider.overrideWithValue(
+            FakeTokenStorage(token: 'private-token'),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      final dio = container.read(apiClientProvider);
+      var dispatched = false;
+      dio.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (options, handler) {
+            dispatched = true;
+            handler.resolve(Response(requestOptions: options));
+          },
+        ),
+      );
+      await expectLater(
+        dio.get<Object?>('https://another.example.test/api/courses'),
+        throwsA(isA<DioException>()),
+      );
+      expect(dispatched, isFalse);
+    },
+  );
   test('adds the saved bearer token to protected API requests', () async {
     final container = ProviderContainer(
       overrides: [

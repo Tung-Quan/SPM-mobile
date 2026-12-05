@@ -1,5 +1,8 @@
+import 'dart:convert';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import '../config/server_config.dart';
 
 abstract interface class TokenStorage {
   Future<String?> readAccessToken();
@@ -10,9 +13,12 @@ abstract interface class TokenStorage {
 }
 
 class SecureTokenStorage implements TokenStorage {
-  SecureTokenStorage(this._storage);
+  SecureTokenStorage(this._storage, {String? origin})
+    : _accessTokenKey = origin == null
+          ? 'spm_access_token'
+          : 'spm_access_token_${base64Url.encode(utf8.encode(origin))}';
 
-  static const _accessTokenKey = 'spm_access_token';
+  final String _accessTokenKey;
 
   final FlutterSecureStorage _storage;
 
@@ -40,5 +46,8 @@ class SecureTokenStorage implements TokenStorage {
 }
 
 final tokenStorageProvider = Provider<TokenStorage>((ref) {
-  return SecureTokenStorage(FlutterSecureStorage());
+  return SecureTokenStorage(
+    FlutterSecureStorage(),
+    origin: ref.watch(apiBaseUrlProvider),
+  );
 });

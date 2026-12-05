@@ -6,6 +6,7 @@ import 'tutor_ui.dart';
 import 'tutor_course_forms.dart';
 import 'tutor_dsa_assignment_editor.dart';
 import 'tutor_dsa_lab_editor.dart';
+import '../../../codepulse/presentation/classroom_monitor_screen.dart';
 
 class TutorDsaTab extends ConsumerStatefulWidget {
   const TutorDsaTab({required this.editable, super.key});
@@ -126,6 +127,16 @@ class _TutorDsaTabState extends ConsumerState<TutorDsaTab>
                       message: 'Chọn học kỳ khác để xem lớp được phân công.',
                     ),
                   if (selected != null) ...[
+                    OutlinedButton.icon(
+                      onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) =>
+                              ClassroomMonitorScreen(classroomId: selected.id),
+                        ),
+                      ),
+                      icon: const Icon(Icons.monitor_heart_outlined),
+                      label: const Text('Theo dõi lớp và cảnh báo'),
+                    ),
                     DropdownButtonFormField<String>(
                       key: ValueKey(selected.id),
                       initialValue: selected.id,

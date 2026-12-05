@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../app/theme/app_motion.dart';
 import '../../../auth/data/auth_session.dart';
+import '../../../learning/presentation/widgets/session_month_navigator.dart';
 import '../../application/tutor_providers.dart';
 import '../../domain/tutor_course.dart';
 import '../../domain/tutor_session.dart';
@@ -27,25 +29,43 @@ class TutorSessionsScreen extends ConsumerWidget {
   }
 }
 
-class _SessionsList extends ConsumerWidget {
+class _SessionsList extends ConsumerStatefulWidget {
   const _SessionsList({required this.session, required this.sessions});
 
   final AuthSession session;
   final List<TutorSession> sessions;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final sortedSessions = [...sessions]
+  ConsumerState<_SessionsList> createState() => _SessionsListState();
+}
+
+class _SessionsListState extends ConsumerState<_SessionsList> {
+  DateTime _visibleMonth = DateTime(DateTime.now().year, DateTime.now().month);
+
+  void _moveMonth(int offset) => setState(
+    () => _visibleMonth = DateTime(
+      _visibleMonth.year,
+      _visibleMonth.month + offset,
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final sortedSessions = [...widget.sessions]
       ..sort((left, right) => left.start.compareTo(right.start));
+    final monthSessions = sortedSessions
+        .where((item) => isInSessionMonth(item.start, _visibleMonth))
+        .toList(growable: false);
     final now = DateTime.now();
     final upcomingCount = sortedSessions
         .where((item) => item.start.isAfter(now) && item.status != 'cancelled')
         .length;
+    final monthKey = '${_visibleMonth.year}-${_visibleMonth.month}';
 
     return Scaffold(
-      backgroundColor: Colors.transparent,
+      backgroundColor: Theme.of(context).colorScheme.surface,
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _openCreateSession(context, ref),
+        onPressed: _openCreateSession,
         icon: const Icon(Icons.add_rounded),
         label: const Text('Tạo buổi học'),
       ),
@@ -60,25 +80,54 @@ class _SessionsList extends ConsumerWidget {
             children: [
               TutorPageHeading(
                 title: 'Lịch dạy',
-                subtitle: 'Theo dõi các buổi do tài khoản tutor tạo.',
+                subtitle: 'Xem lịch theo tháng và quản lý các buổi sắp tới.',
                 trailing: _UpcomingCount(count: upcomingCount),
               ),
-              const SizedBox(height: 20),
-              if (sortedSessions.isEmpty)
-                const SizedBox(
-                  height: 300,
-                  child: TutorEmptyView(
-                    icon: Icons.event_available_outlined,
-                    title: 'Chưa có buổi học',
-                    message:
-                        'Tạo buổi đầu tiên cho một khóa học bạn được phân công.',
-                  ),
-                )
-              else
-                for (final session in sortedSessions) ...[
-                  _TutorSessionCard(session: session),
-                  const SizedBox(height: 12),
-                ],
+              const SizedBox(height: 16),
+              SessionMonthNavigator(
+                month: _visibleMonth,
+                sessionCount: monthSessions.length,
+                onPrevious: () => _moveMonth(-1),
+                onNext: () => _moveMonth(1),
+              ),
+              const SizedBox(height: 12),
+              AnimatedSwitcher(
+                duration: AppMotion.duration(context),
+                transitionBuilder: (child, animation) =>
+                    AppMotion.pageTransition(context, child, animation),
+                child: monthSessions.isEmpty
+                    ? SizedBox(
+                        key: ValueKey('$monthKey:empty'),
+                        height: 250,
+                        child: TutorEmptyView(
+                          icon: Icons.event_available_outlined,
+                          title: sortedSessions.isEmpty
+                              ? 'Chưa có buổi học'
+                              : 'Tháng này chưa có buổi học',
+                          message: sortedSessions.isEmpty
+                              ? 'Tạo buổi đầu tiên cho một khóa học bạn được phân công.'
+                              : 'Chọn tháng khác để xem lịch đã tạo.',
+                        ),
+                      )
+                    : Column(
+                        key: ValueKey('$monthKey:items'),
+                        children: [
+                          for (final item in monthSessions)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 12),
+                              child: _TutorSessionCard(
+                                session: item,
+                                onEdit: item.canManageUpcoming
+                                    ? () => _editSession(item)
+                                    : null,
+                                onCancel: item.canManageUpcoming
+                                    ? () => _cancelSession(item)
+                                    : null,
+                              ),
+                            ),
+                        ],
+                      ),
+              ),
             ],
           ),
         ),
@@ -86,10 +135,10 @@ class _SessionsList extends ConsumerWidget {
     );
   }
 
-  Future<void> _openCreateSession(BuildContext context, WidgetRef ref) async {
+  Future<void> _openCreateSession() async {
     try {
       final courses = await ref.read(tutorCoursesProvider.future);
-      if (!context.mounted) return;
+      if (!mounted) return;
       if (courses.isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Bạn chưa được phân công khóa học.')),
@@ -103,18 +152,86 @@ class _SessionsList extends ConsumerWidget {
         useSafeArea: true,
         showDragHandle: true,
         builder: (_) =>
-            _CreateTutorSessionSheet(courses: courses, session: session),
+            _CreateTutorSessionSheet(courses: courses, session: widget.session),
       );
 
       if (created == true) {
         ref.invalidate(tutorSessionsProvider);
-        if (!context.mounted) return;
+        if (!mounted) return;
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(const SnackBar(content: Text('Đã tạo buổi học.')));
       }
     } catch (error) {
-      if (!context.mounted) return;
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(tutorErrorMessage(error))));
+    }
+  }
+
+  Future<void> _editSession(TutorSession item) async {
+    try {
+      final courses = await ref.read(tutorCoursesProvider.future);
+      if (!mounted) return;
+      final saved = await showModalBottomSheet<bool>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        showDragHandle: true,
+        builder: (_) => _CreateTutorSessionSheet(
+          courses: courses,
+          session: widget.session,
+          initialSession: item,
+        ),
+      );
+      if (saved == true) {
+        ref.invalidate(tutorSessionsProvider);
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Đã lưu thay đổi buổi học.')),
+        );
+      }
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(tutorErrorMessage(error))));
+    }
+  }
+
+  Future<void> _cancelSession(TutorSession item) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Hủy buổi học?'),
+        content: Text(
+          '“${item.title}” sẽ chuyển sang trạng thái Đã hủy và không còn cho phép chỉnh sửa.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Quay lại'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Xác nhận hủy'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await ref
+          .read(tutorRepositoryProvider)
+          .updateSessionStatus(item.id, 'cancelled');
+      ref.invalidate(tutorSessionsProvider);
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Đã hủy buổi học.')));
+    } catch (error) {
+      if (!mounted) return;
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(tutorErrorMessage(error))));
@@ -148,9 +265,11 @@ class _UpcomingCount extends StatelessWidget {
 }
 
 class _TutorSessionCard extends StatelessWidget {
-  const _TutorSessionCard({required this.session});
+  const _TutorSessionCard({required this.session, this.onEdit, this.onCancel});
 
   final TutorSession session;
+  final VoidCallback? onEdit;
+  final VoidCallback? onCancel;
 
   @override
   Widget build(BuildContext context) {
@@ -230,6 +349,29 @@ class _TutorSessionCard extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
               ),
             ],
+            if (onEdit != null || onCancel != null) ...[
+              const SizedBox(height: 8),
+              const Divider(),
+              Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  if (onEdit != null)
+                    OutlinedButton.icon(
+                      onPressed: onEdit,
+                      icon: const Icon(Icons.edit_outlined),
+                      label: const Text('Chỉnh sửa'),
+                    ),
+                  if (onCancel != null)
+                    TextButton.icon(
+                      onPressed: onCancel,
+                      icon: const Icon(Icons.event_busy_outlined),
+                      label: const Text('Hủy buổi'),
+                    ),
+                ],
+              ),
+            ],
           ],
         ),
       ),
@@ -260,10 +402,12 @@ class _CreateTutorSessionSheet extends ConsumerStatefulWidget {
   const _CreateTutorSessionSheet({
     required this.courses,
     required this.session,
+    this.initialSession,
   });
 
   final List<TutorCourse> courses;
   final AuthSession session;
+  final TutorSession? initialSession;
 
   @override
   ConsumerState<_CreateTutorSessionSheet> createState() =>
@@ -278,12 +422,37 @@ class _CreateTutorSessionSheetState
   final _linkController = TextEditingController();
   final _locationController = TextEditingController();
 
-  late String _courseId = widget.courses.first.id;
-  DateTime _date = DateTime.now().add(const Duration(days: 1));
-  TimeOfDay _time = const TimeOfDay(hour: 9, minute: 0);
-  String _method = 'online';
+  late String _courseId;
+  late DateTime _date;
+  late TimeOfDay _startTime;
+  late TimeOfDay _endTime;
+  late String _method;
   bool _saving = false;
   String? _errorMessage;
+
+  @override
+  void initState() {
+    super.initState();
+    final existing = widget.initialSession;
+    _courseId = existing?.courseId ?? widget.courses.first.id;
+    _method = existing?.method.toLowerCase() ?? 'online';
+    if (existing == null) {
+      final tomorrow = DateTime.now().add(const Duration(days: 1));
+      _date = DateTime(tomorrow.year, tomorrow.month, tomorrow.day);
+      _startTime = const TimeOfDay(hour: 9, minute: 0);
+      _endTime = const TimeOfDay(hour: 10, minute: 0);
+      return;
+    }
+    final start = existing.start.toLocal();
+    final end = existing.end.toLocal();
+    _date = DateTime(start.year, start.month, start.day);
+    _startTime = TimeOfDay.fromDateTime(start);
+    _endTime = TimeOfDay.fromDateTime(end);
+    _titleController.text = existing.title;
+    _descriptionController.text = existing.description;
+    _linkController.text = existing.link ?? '';
+    _locationController.text = existing.location ?? '';
+  }
 
   @override
   void dispose() {
@@ -294,8 +463,20 @@ class _CreateTutorSessionSheetState
     super.dispose();
   }
 
-  DateTime get _start =>
-      DateTime(_date.year, _date.month, _date.day, _time.hour, _time.minute);
+  DateTime get _start => DateTime(
+    _date.year,
+    _date.month,
+    _date.day,
+    _startTime.hour,
+    _startTime.minute,
+  );
+  DateTime get _end => DateTime(
+    _date.year,
+    _date.month,
+    _date.day,
+    _endTime.hour,
+    _endTime.minute,
+  );
 
   Future<void> _chooseDate() async {
     final selected = await showDatePicker(
@@ -307,9 +488,19 @@ class _CreateTutorSessionSheetState
     if (selected != null) setState(() => _date = selected);
   }
 
-  Future<void> _chooseTime() async {
-    final selected = await showTimePicker(context: context, initialTime: _time);
-    if (selected != null) setState(() => _time = selected);
+  Future<void> _chooseTime({required bool isStart}) async {
+    final selected = await showTimePicker(
+      context: context,
+      initialTime: isStart ? _startTime : _endTime,
+    );
+    if (selected == null) return;
+    setState(() {
+      if (isStart) {
+        _startTime = selected;
+      } else {
+        _endTime = selected;
+      }
+    });
   }
 
   Future<void> _save() async {
@@ -318,26 +509,44 @@ class _CreateTutorSessionSheetState
       setState(() => _errorMessage = 'Thời gian bắt đầu phải ở tương lai.');
       return;
     }
+    if (!_end.isAfter(_start)) {
+      setState(() => _errorMessage = 'Giờ kết thúc phải sau giờ bắt đầu.');
+      return;
+    }
 
     setState(() {
       _saving = true;
       _errorMessage = null;
     });
     try {
-      final course = widget.courses.firstWhere((item) => item.id == _courseId);
-      await ref
-          .read(tutorRepositoryProvider)
-          .createSession(
-            course: course,
-            session: widget.session,
-            title: _titleController.text,
-            description: _descriptionController.text,
-            start: _start,
-            end: _start.add(const Duration(hours: 1)),
-            method: _method,
-            link: _method == 'online' ? _linkController.text : null,
-            location: _method == 'offline' ? _locationController.text : null,
-          );
+      final repository = ref.read(tutorRepositoryProvider);
+      if (widget.initialSession case final existing?) {
+        await repository.updateSession(
+          id: existing.id,
+          title: _titleController.text,
+          description: _descriptionController.text,
+          start: _start,
+          end: _end,
+          method: _method,
+          link: _method == 'online' ? _linkController.text : null,
+          location: _method == 'offline' ? _locationController.text : null,
+        );
+      } else {
+        final course = widget.courses.firstWhere(
+          (item) => item.id == _courseId,
+        );
+        await repository.createSession(
+          course: course,
+          session: widget.session,
+          title: _titleController.text,
+          description: _descriptionController.text,
+          start: _start,
+          end: _end,
+          method: _method,
+          link: _method == 'online' ? _linkController.text : null,
+          location: _method == 'offline' ? _locationController.text : null,
+        );
+      }
       if (mounted) Navigator.of(context).pop(true);
     } catch (error) {
       if (!mounted) return;
@@ -361,7 +570,9 @@ class _CreateTutorSessionSheetState
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                'Tạo buổi học',
+                widget.initialSession == null
+                    ? 'Tạo buổi học'
+                    : 'Chỉnh sửa buổi học',
                 style: Theme.of(context).textTheme.headlineSmall,
               ),
               const SizedBox(height: 18),
@@ -381,7 +592,7 @@ class _CreateTutorSessionSheetState
                           ),
                         ),
                     ],
-                    onChanged: _saving
+                    onChanged: _saving || widget.initialSession != null
                         ? null
                         : (value) {
                             if (value != null) {
@@ -401,22 +612,28 @@ class _CreateTutorSessionSheetState
                     : null,
               ),
               const SizedBox(height: 12),
-              Row(
+              Wrap(
+                spacing: 10,
+                runSpacing: 8,
                 children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: _saving ? null : _chooseDate,
-                      icon: const Icon(Icons.calendar_month_outlined),
-                      label: Text(_formatDate(_date)),
-                    ),
+                  OutlinedButton.icon(
+                    onPressed: _saving ? null : _chooseDate,
+                    icon: const Icon(Icons.calendar_month_outlined),
+                    label: Text(_formatDate(_date)),
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: _saving ? null : _chooseTime,
-                      icon: const Icon(Icons.schedule_rounded),
-                      label: Text(_time.format(context)),
-                    ),
+                  OutlinedButton.icon(
+                    onPressed: _saving
+                        ? null
+                        : () => _chooseTime(isStart: true),
+                    icon: const Icon(Icons.schedule_rounded),
+                    label: Text('Bắt đầu ${_startTime.format(context)}'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: _saving
+                        ? null
+                        : () => _chooseTime(isStart: false),
+                    icon: const Icon(Icons.schedule_outlined),
+                    label: Text('Kết thúc ${_endTime.format(context)}'),
                   ),
                 ],
               ),
@@ -449,15 +666,6 @@ class _CreateTutorSessionSheetState
                     hintText: 'https://meet.example.com/...',
                     prefixIcon: Icon(Icons.link_rounded),
                   ),
-                  validator: (value) {
-                    final uri = Uri.tryParse(value?.trim() ?? '');
-                    if (uri == null ||
-                        !['http', 'https'].contains(uri.scheme) ||
-                        uri.host.isEmpty) {
-                      return 'Nhập link bắt đầu bằng http:// hoặc https://.';
-                    }
-                    return null;
-                  },
                 )
               else
                 TextFormField(
@@ -466,9 +674,6 @@ class _CreateTutorSessionSheetState
                     labelText: 'Phòng / địa điểm',
                     prefixIcon: Icon(Icons.location_on_outlined),
                   ),
-                  validator: (value) => (value?.trim().isEmpty ?? true)
-                      ? 'Nhập địa điểm học.'
-                      : null,
                 ),
               const SizedBox(height: 12),
               TextFormField(
@@ -496,7 +701,13 @@ class _CreateTutorSessionSheetState
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     : const Icon(Icons.check_rounded),
-                label: Text(_saving ? 'Đang lưu...' : 'Tạo buổi học'),
+                label: Text(
+                  _saving
+                      ? 'Đang lưu...'
+                      : widget.initialSession == null
+                      ? 'Tạo buổi học'
+                      : 'Lưu thay đổi',
+                ),
               ),
             ],
           ),

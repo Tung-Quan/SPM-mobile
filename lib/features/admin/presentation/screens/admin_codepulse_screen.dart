@@ -12,7 +12,7 @@ class AdminCodePulseScreen extends StatelessWidget {
   Widget build(BuildContext context) => DefaultTabController(
     length: 2,
     child: Scaffold(
-      backgroundColor: Colors.transparent,
+      backgroundColor: Theme.of(context).colorScheme.surface,
       appBar: const TabBar(
         tabs: [
           Tab(text: 'Học kỳ'),

@@ -1,7 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../config/app_config.dart';
+import '../config/server_config.dart';
 import '../security/token_storage.dart';
 import '../security/session_events.dart';
 import '../security/draft_storage.dart';
@@ -9,9 +9,11 @@ import '../security/draft_storage.dart';
 final apiClientProvider = Provider<Dio>((ref) {
   ref.watch(apiSessionEpochProvider);
   final tokenStorage = ref.watch(tokenStorageProvider);
+  final origin = ref.watch(apiBaseUrlProvider);
   final dio = Dio(
     BaseOptions(
-      baseUrl: AppConfig.apiBaseUrl,
+      baseUrl: origin,
+      followRedirects: false,
       connectTimeout: const Duration(seconds: 10),
       receiveTimeout: const Duration(seconds: 10),
       headers: const {'Accept': 'application/json'},
@@ -22,8 +24,15 @@ final apiClientProvider = Provider<Dio>((ref) {
     InterceptorsWrapper(
       onRequest: (options, handler) async {
         try {
+          if (options.uri.origin != origin) {
+            throw StateError(
+              'API requests must use the configured server origin.',
+            );
+          }
           final token = await tokenStorage.readAccessToken();
-          if (token != null && token.trim().isNotEmpty) {
+          if (token != null &&
+              token.trim().isNotEmpty &&
+              options.path != '/api/auth/login') {
             options.headers['Authorization'] = 'Bearer $token';
           }
           handler.next(options);
@@ -44,7 +53,9 @@ final apiClientProvider = Provider<Dio>((ref) {
         if ((status == 401 && error.requestOptions.path != '/api/auth/login') ||
             code == 'ACCOUNT_LOCKED') {
           final current = await tokenStorage.readAccessToken();
-          if (current != null &&
+          if (ref.mounted &&
+              ref.read(apiBaseUrlProvider) == origin &&
+              current != null &&
               error.requestOptions.headers['Authorization'] ==
                   'Bearer $current') {
             await tokenStorage.clearAccessToken();
@@ -61,6 +72,6 @@ final apiClientProvider = Provider<Dio>((ref) {
     ),
   );
 
-  ref.onDispose(() => dio.close());
+  ref.onDispose(() => dio.close(force: true));
   return dio;
 });
