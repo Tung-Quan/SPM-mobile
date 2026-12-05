@@ -53,13 +53,12 @@ jobs:
         run: npm test
 
   package-android:
-    name: Build internal Android APKs on local-deploy runner
-    # Keep self-hosted runners away from pull request code, especially forks.
+    name: Build internal Android APKs
     if: github.event_name != 'pull_request'
     needs:
       - flutter-quality
       - backend-tests
-    runs-on: [self-hosted, windows, x64, local-deploy]
+    runs-on: ubuntu-latest
     timeout-minutes: 60
     concurrency:
       group: mobile-android-${{ github.ref }}
@@ -84,14 +83,13 @@ jobs:
         env:
           SPM_API_BASE_URL: ${{ vars.SPM_API_BASE_URL }}
           SPM_BUILD_NUMBER: ${{ github.run_number }}
-        shell: pwsh
+        shell: bash
         run: |
-          $buildNumber = "--build-number=$env:SPM_BUILD_NUMBER"
-          if ([string]::IsNullOrWhiteSpace($env:SPM_API_BASE_URL)) {
-            flutter build apk --release --split-per-abi $buildNumber
-          } else {
-            flutter build apk --release --split-per-abi $buildNumber "--dart-define=API_BASE_URL=$env:SPM_API_BASE_URL"
-          }
+          build_args=(--release --split-per-abi "--build-number=${SPM_BUILD_NUMBER}")
+          if [[ -n "${SPM_API_BASE_URL}" ]]; then
+            build_args+=("--dart-define=API_BASE_URL=${SPM_API_BASE_URL}")
+          fi
+          flutter build apk "${build_args[@]}"
 
       - name: Save internal APK artifacts
         uses: actions/upload-artifact@v7
