@@ -7,6 +7,7 @@ import '../features/navigation/presentation/authenticated_app_shell.dart';
 import '../features/auth/data/auth_session.dart';
 import '../features/tssa/presentation/tssa_screen.dart';
 import '../features/tssa/data/tssa_repository.dart';
+import '../features/settings/presentation/server_settings_screen.dart';
 
 import 'theme/app_theme.dart';
 
@@ -43,7 +44,7 @@ class MyApp extends ConsumerWidget {
     return MaterialApp(
       navigatorKey: _navigatorKey,
       debugShowCheckedModeBanner: false,
-      title: 'Tutor Support System',
+      title: 'SPM Mobile',
       theme: AppTheme.light,
       themeAnimationDuration: reduceMotion
           ? Duration.zero
@@ -141,6 +142,7 @@ class _SessionRestoreErrorScreen extends StatelessWidget {
                     icon: const Icon(Icons.refresh_rounded),
                     label: const Text('Thử lại'),
                   ),
+                  const ServerSettingsButton(),
                 ],
               ),
             ),

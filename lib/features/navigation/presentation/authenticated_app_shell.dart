@@ -29,6 +29,7 @@ import '../../communication/presentation/communication_status_screen.dart';
 import '../../library/presentation/library_screen.dart';
 import '../domain/role_navigation.dart';
 import '../../tssa/presentation/tssa_screen.dart';
+import '../../settings/presentation/server_settings_screen.dart';
 
 class AuthenticatedAppShell extends ConsumerStatefulWidget {
   const AuthenticatedAppShell({required this.session, super.key});
@@ -53,7 +54,9 @@ class _AuthenticatedAppShellState extends ConsumerState<AuthenticatedAppShell> {
   @override
   void didUpdateWidget(covariant AuthenticatedAppShell oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.session.role != widget.session.role) {
+    if (oldWidget.session.role != widget.session.role ||
+        oldWidget.session.user.id != widget.session.user.id ||
+        oldWidget.session.user.email != widget.session.user.email) {
       _selectedIndex = 0;
       _initializePages();
     }
@@ -529,6 +532,7 @@ class _ProfilePage extends ConsumerWidget {
             style: Theme.of(context).textTheme.titleLarge,
           ),
           Text(session.user.email, textAlign: TextAlign.center),
+          const ServerSettingsButton(),
           const SizedBox(height: 24),
           Card(
             child: ListTile(

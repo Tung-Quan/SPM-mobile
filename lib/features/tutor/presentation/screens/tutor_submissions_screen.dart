@@ -76,7 +76,8 @@ class _TutorSubmissionsScreenState
         .toList(growable: false);
 
     return Scaffold(
-      backgroundColor: Colors.transparent,
+      appBar: AppBar(title: const Text('Bài nộp giảng viên')),
+      backgroundColor: Theme.of(context).colorScheme.surface,
       body: SafeArea(
         child: RefreshIndicator(
           onRefresh: () async {

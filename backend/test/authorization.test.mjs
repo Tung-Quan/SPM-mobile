@@ -119,7 +119,7 @@ test('SCRUM-20: authentication, scope, sanitization and revocation', async (t) =
 
   const adminCourses = await api('/api/courses?viewerRole=student', admin);
   assert.equal(adminCourses.status, 200);
-  assert.equal(adminCourses.data.items.length, 13);
+  assert.deepEqual(adminCourses.data.items.map((item) => item.id), ['13']);
   assert.equal(adminCourses.data.items[0].meta.viewerRole, 'admin');
   assert.equal(adminCourses.data.permissions.canEdit, false);
   assert.ok(adminCourses.data.items.every((item) => item.meta.ownerRole && item.meta.ownershipLocked === true));
@@ -155,14 +155,28 @@ test('SCRUM-20: authentication, scope, sanitization and revocation', async (t) =
 
   assert.equal((await api('/api/sessions', student, 'POST', { viewerRole: 'chairman', item: {} })).status, 403);
   assert.equal((await api('/api/sessions/s-1', student, 'PATCH', { viewerRole: 'chairman', patch: { title: 'hacked' } })).status, 403);
+  const firstSessionStart = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000);
   const createdSession = await api('/api/sessions', tutor, 'POST', {
     viewerRole: 'chairman', viewerEmail: 'admin@gmail.com',
-    item: { title: 'Owned session', ownerRole: 'chairman', ownerEmail: 'admin@gmail.com' },
+    item: {
+      title: 'Owned session',
+      courseId: '1',
+      start: firstSessionStart.toISOString(),
+      end: new Date(firstSessionStart.getTime() + 60 * 60 * 1000).toISOString(),
+      ownerRole: 'chairman',
+      ownerEmail: 'admin@gmail.com',
+    },
   });
   assert.equal(createdSession.status, 201);
   assert.equal(createdSession.data.item.ownerEmail, 'tutor@gmail.com');
+  const secondSessionStart = new Date(firstSessionStart.getTime() + 2 * 24 * 60 * 60 * 1000);
   const courseThreeSession = await api('/api/sessions', tutor, 'POST', {
-    item: { title: 'Course 3 owned session', courseId: '3' },
+    item: {
+      title: 'Course 3 owned session',
+      courseId: '3',
+      start: secondSessionStart.toISOString(),
+      end: new Date(secondSessionStart.getTime() + 60 * 60 * 1000).toISOString(),
+    },
   });
   assert.equal(courseThreeSession.status, 201);
   assert.equal(courseThreeSession.data.item.ownerEmail, 'tutor@gmail.com');

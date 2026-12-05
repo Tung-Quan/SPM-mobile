@@ -130,7 +130,7 @@ void main() {
     expect(find.text('Khóa học của tôi'), findsOneWidget);
     expect(find.text('Chào Student!'), findsOneWidget);
 
-    await tester.tap(find.text('Tài khoản'));
+    await tester.tap(find.byTooltip('Tài khoản'));
     await tester.pumpAndSettle();
     expect(find.text('Vai trò do backend cấp'), findsOneWidget);
     expect(find.text('student'), findsOneWidget);
@@ -247,11 +247,13 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(NavigationBar), findsOneWidget);
-    expect(find.text('Lớp dạy'), findsAtLeastNWidgets(1));
+    expect(find.text('Khóa học'), findsAtLeastNWidgets(1));
     expect(find.text('Chưa có khóa học được phân công'), findsOneWidget);
-    expect(find.text('Hồ sơ tutor'), findsOneWidget);
+    await tester.tap(find.text('Thêm'));
+    await tester.pumpAndSettle();
+    expect(find.text('Hồ sơ giảng dạy'), findsOneWidget);
 
-    await tester.tap(find.text('Lịch dạy'));
+    await tester.tap(find.text('Lịch'));
     await tester.pumpAndSettle();
     expect(find.text('Tạo buổi học'), findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -328,18 +330,20 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Danh mục khóa học'), findsOneWidget);
-      expect(find.text('Yêu cầu môn'), findsOneWidget);
-
-      await tester.tap(find.text('Buổi học'));
+      await tester.tap(find.text('Lịch'));
       await tester.pumpAndSettle();
       expect(find.text('Lịch điều phối'), findsOneWidget);
       expect(find.text('Tạo buổi học'), findsOneWidget);
 
-      await tester.tap(find.text('Yêu cầu môn'));
+      await tester.tap(find.text('Thêm'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Yêu cầu môn học'));
       await tester.pumpAndSettle();
       expect(find.text('Yêu cầu khóa học'), findsOneWidget);
       expect(find.text('Yêu cầu mở môn'), findsOneWidget);
       expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
     }
   });
 
@@ -371,8 +375,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Danh mục khóa học'), findsOneWidget);
-    expect(find.text('CodePulse'), findsOneWidget);
-    await tester.tap(find.text('CodePulse'));
+    await tester.tap(find.text('Thêm'));
+    await tester.pumpAndSettle();
+    expect(find.text('Quản lý CodePulse'), findsOneWidget);
+    await tester.tap(find.text('Quản lý CodePulse'));
     await tester.pumpAndSettle();
     expect(find.text('Quản lý học kỳ CodePulse'), findsOneWidget);
     expect(find.text('Tạo học kỳ'), findsOneWidget);

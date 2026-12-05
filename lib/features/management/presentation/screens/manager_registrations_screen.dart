@@ -11,50 +11,55 @@ class ManagerRegistrationsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(managerRegistrationsProvider);
-    return state.when(
-      loading: () => const ManagementLoading(),
-      error: (error, _) => ManagementError(
-        message: managementErrorMessage(error),
-        onRetry: () => ref.invalidate(managerRegistrationsProvider),
-      ),
-      data: (registrations) {
-        final sorted = [...registrations]
-          ..sort(
-            (a, b) => (b.createdAt ?? DateTime(0)).compareTo(
-              a.createdAt ?? DateTime(0),
-            ),
-          );
-        return RefreshIndicator(
-          onRefresh: () => ref.refresh(managerRegistrationsProvider.future),
-          child: ListView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.all(20),
-            children: [
-              const ManagementPageHeader(
-                title: 'Quản lý đăng ký',
-                subtitle:
-                    'Danh sách tổng hợp do backend cấp. Thao tác duyệt phụ thuộc permissions của từng hồ sơ.',
-              ),
-              if (sorted.isEmpty)
-                const SizedBox(
-                  height: 240,
-                  child: ManagementEmpty(
-                    title: 'Chưa có hồ sơ',
-                    message: 'Backend chưa trả đăng ký nào.',
-                  ),
-                )
-              else
-                for (final item in sorted) ...[
-                  _RegistrationCard(
-                    registration: item,
-                    onReview: () => _review(context, ref, item),
-                  ),
-                  const SizedBox(height: 10),
-                ],
-            ],
+    return Scaffold(
+      appBar: AppBar(title: const Text('Đăng ký')),
+      body: SafeArea(
+        child: state.when(
+          loading: () => const ManagementLoading(),
+          error: (error, _) => ManagementError(
+            message: managementErrorMessage(error),
+            onRetry: () => ref.invalidate(managerRegistrationsProvider),
           ),
-        );
-      },
+          data: (registrations) {
+            final sorted = [...registrations]
+              ..sort(
+                (a, b) => (b.createdAt ?? DateTime(0)).compareTo(
+                  a.createdAt ?? DateTime(0),
+                ),
+              );
+            return RefreshIndicator(
+              onRefresh: () => ref.refresh(managerRegistrationsProvider.future),
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.all(20),
+                children: [
+                  const ManagementPageHeader(
+                    title: 'Quản lý đăng ký',
+                    subtitle:
+                        'Danh sách tổng hợp do backend cấp. Thao tác duyệt phụ thuộc permissions của từng hồ sơ.',
+                  ),
+                  if (sorted.isEmpty)
+                    const SizedBox(
+                      height: 240,
+                      child: ManagementEmpty(
+                        title: 'Chưa có hồ sơ',
+                        message: 'Backend chưa trả đăng ký nào.',
+                      ),
+                    )
+                  else
+                    for (final item in sorted) ...[
+                      _RegistrationCard(
+                        registration: item,
+                        onReview: () => _review(context, ref, item),
+                      ),
+                      const SizedBox(height: 10),
+                    ],
+                ],
+              ),
+            );
+          },
+        ),
+      ),
     );
   }
 

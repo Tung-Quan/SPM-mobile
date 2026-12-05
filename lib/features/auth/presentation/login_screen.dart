@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../application/auth_controller.dart';
 import '../../tssa/presentation/tssa_screen.dart';
+import '../../settings/presentation/server_settings_screen.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
@@ -99,6 +100,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           const _BrandHeader(),
+                          const ServerSettingsButton(),
                           const SizedBox(height: 28),
                           Container(
                             width: double.infinity,

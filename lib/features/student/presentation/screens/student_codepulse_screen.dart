@@ -1,11 +1,15 @@
 import 'dart:async';
 
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/security/draft_storage.dart';
+import '../../../../core/config/server_config.dart';
 import '../../../tutor/presentation/widgets/tutor_ui.dart';
 import '../../application/student_providers.dart';
+import '../../application/codepulse_workspace_service.dart';
+import '../../application/live_draft_publisher.dart';
 import '../../data/student_codepulse_repository.dart';
 
 class StudentCodePulseTab extends ConsumerStatefulWidget {
@@ -625,7 +629,8 @@ class StudentCodePulseWorkspaceScreen extends ConsumerStatefulWidget {
 }
 
 class _StudentCodePulseWorkspaceScreenState
-    extends ConsumerState<StudentCodePulseWorkspaceScreen> {
+    extends ConsumerState<StudentCodePulseWorkspaceScreen>
+    with WidgetsBindingObserver {
   static const _draftForm = 'codepulse-source';
 
   final _codeController = TextEditingController();
@@ -642,16 +647,27 @@ class _StudentCodePulseWorkspaceScreenState
   bool _practiceOpen = true;
   bool _hasLocalDraft = false;
   String? _revealingHintId;
+  CancelToken? _operation;
+  CancelToken? _gradingPoll;
+  String? _requestKey, _requestSource, _requestVersion;
+  String? _executionState;
+  LiveDraftPublisher? _livePublisher;
+  String _draftOwner(String id) => '${ref.read(apiBaseUrlProvider)}:$id';
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _codeController.addListener(_onCodeChanged);
     _loadWorkspace();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _livePublisher?.dispose();
+    _operation?.cancel('Workspace closed');
+    _gradingPoll?.cancel('Workspace closed');
     _draftTimer?.cancel();
     if (_workspace != null) unawaited(_persistLocalDraft());
     _codeController.removeListener(_onCodeChanged);
@@ -660,6 +676,9 @@ class _StudentCodePulseWorkspaceScreenState
   }
 
   Future<void> _loadWorkspace() async {
+    _gradingPoll?.cancel('Reloading workspace');
+    _livePublisher?.dispose();
+    _livePublisher = null;
     setState(() {
       _loading = true;
       _loadError = null;
@@ -682,6 +701,17 @@ class _StudentCodePulseWorkspaceScreenState
           : access is String
           ? access == 'OPEN'
           : widget.labAssignment!.practiceAccess == 'OPEN';
+      if (widget.lab?.status == 'LIVE' && _practiceOpen) {
+        _livePublisher = LiveDraftPublisher(
+          ref.read(studentCodePulseRepositoryProvider),
+          workspace.id,
+          isVisible: () =>
+              mounted &&
+              ModalRoute.of(context)?.isCurrent == true &&
+              WidgetsBinding.instance.lifecycleState ==
+                  AppLifecycleState.resumed,
+        );
+      }
       final cached = await _readLocalDraft(workspace.id);
       if (!mounted) return;
       final cachedCode = cached?['sourceCode'];
@@ -702,6 +732,38 @@ class _StudentCodePulseWorkspaceScreenState
           : (widget.assignment.starterCode ?? _defaultStarterCode());
       if (!restoreLocalDraft && cached != null) {
         await _removeLocalDraft(workspace.id);
+      }
+      if (widget.labAssignment != null) {
+        final pending = await _draftStorage.read(
+          _draftOwner(workspace.id),
+          'codepulse-submit',
+        );
+        _requestKey = pending?['requestKey'] as String?;
+        _requestSource = pending?['sourceCode'] as String?;
+        _requestVersion = pending?['assignmentVersionId'] as String?;
+        try {
+          final submissions = await ref
+              .read(studentCodePulseRepositoryProvider)
+              .listSubmissions(workspace.id);
+          submissions.sort(
+            (a, b) => (b.submittedAt ?? DateTime(0)).compareTo(
+              a.submittedAt ?? DateTime(0),
+            ),
+          );
+          if (mounted) {
+            _submission = submissions.firstOrNull;
+            final latest = _submission;
+            if (latest != null && !latest.isTerminal) {
+              unawaited(_followSubmission(latest));
+            }
+          }
+        } catch (_) {
+          if (mounted) {
+            _showMessage(
+              'Chưa tải được lịch sử nộp bài. Bản nháp vẫn được giữ.',
+            );
+          }
+        }
       }
     } catch (error) {
       if (mounted) _loadError = error;
@@ -727,6 +789,7 @@ class _StudentCodePulseWorkspaceScreenState
           .saveWorkspace(
             workspaceId: workspace.id,
             sourceCode: _codeController.text,
+            baseRevision: workspace.revision,
           );
       if (!mounted) return;
       _draftTimer?.cancel();
@@ -738,7 +801,7 @@ class _StudentCodePulseWorkspaceScreenState
       });
       _showMessage(_savedMessage(saved));
     } catch (error) {
-      if (mounted) _showMessage(tutorErrorMessage(error));
+      if (mounted) await _handleWorkspaceError(error);
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -752,21 +815,27 @@ class _StudentCodePulseWorkspaceScreenState
       return;
     }
     setState(() => _running = true);
+    final cancel = CancelToken();
+    _operation = cancel;
     try {
       final result = await ref
-          .read(studentCodePulseRepositoryProvider)
-          .runCode(workspaceId: workspace.id, sourceCode: _codeController.text);
+          .read(codePulseWorkspaceServiceProvider)
+          .run(
+            workspace: workspace,
+            sourceCode: _codeController.text,
+            cancelToken: cancel,
+            onProgress: (item) {
+              if (mounted) setState(() => _executionState = item.state);
+            },
+          );
       if (!mounted) return;
-      _draftTimer?.cancel();
       setState(() {
-        _workspace = result;
-        _runResult = result.executionResult;
-        _submission = null;
-        _hasLocalDraft = false;
+        _runResult = result.data;
       });
-      await _removeLocalDraft(workspace.id);
     } catch (error) {
-      if (mounted) _showMessage(tutorErrorMessage(error));
+      if (mounted && !(error is DioException && CancelToken.isCancel(error))) {
+        await _handleWorkspaceError(error);
+      }
     } finally {
       if (mounted) setState(() => _running = false);
     }
@@ -774,41 +843,117 @@ class _StudentCodePulseWorkspaceScreenState
 
   Future<void> _submit() async {
     if (_submitting) return;
+    final workspace = _workspace;
+    if (workspace == null ||
+        widget.labAssignment == null ||
+        workspace.assignmentVersionId == null) {
+      _showMessage('Mở bài trong LAB để nộp bài chính thức theo phiên bản đề.');
+      return;
+    }
     if (_codeController.text.trim().isEmpty) {
       _showMessage('Nhập code trước khi nộp.');
       return;
     }
     setState(() => _submitting = true);
+    final sourceCode = _codeController.text;
+    if (_requestSource != sourceCode ||
+        _requestKey == null ||
+        _requestVersion != workspace.assignmentVersionId) {
+      _requestKey = CodePulseWorkspaceService.newRequestKey();
+      _requestSource = sourceCode;
+      _requestVersion = workspace.assignmentVersionId;
+    }
+    final cancel = CancelToken();
+    _operation = cancel;
     try {
+      await _draftStorage.write(_draftOwner(workspace.id), 'codepulse-submit', {
+        'requestKey': _requestKey,
+        'sourceCode': sourceCode,
+        'assignmentVersionId': workspace.assignmentVersionId,
+      });
       final submission = await ref
           .read(studentCodePulseRepositoryProvider)
           .submit(
-            classroomId: widget.classroom.id,
-            assignmentId: widget.assignment.id,
-            sourceCode: _codeController.text,
-            labId: widget.lab?.id,
-            labAssignmentId: widget.labAssignment?.id,
+            workspaceId: workspace.id,
+            assignmentVersionId: workspace.assignmentVersionId!,
+            sourceCode: sourceCode,
+            requestKey: _requestKey!,
+            cancelToken: cancel,
           );
       if (!mounted) return;
-      _draftTimer?.cancel();
-      final workspace = _workspace;
-      setState(() {
-        _submission = submission;
-        _hasLocalDraft = false;
-        if (workspace != null) {
-          _workspace = workspace.copyWith(
-            sourceCode: _codeController.text,
-            updatedAt: submission.submittedAt,
-          );
-        }
-      });
-      if (workspace != null) {
-        await _removeLocalDraft(workspace.id);
-      }
+      setState(() => _submission = submission);
+      _requestKey = null;
+      await _draftStorage.remove(_draftOwner(workspace.id), 'codepulse-submit');
+      if (mounted) await _followSubmission(submission);
     } catch (error) {
-      if (mounted) _showMessage(tutorErrorMessage(error));
+      if (mounted && !(error is DioException && CancelToken.isCancel(error))) {
+        await _handleWorkspaceError(error);
+      }
     } finally {
       if (mounted) setState(() => _submitting = false);
+    }
+  }
+
+  Future<void> _followSubmission(StudentCodePulseSubmission submission) async {
+    _gradingPoll?.cancel('Following a newer submission');
+    final cancel = CancelToken();
+    _gradingPoll = cancel;
+    try {
+      await ref
+          .read(codePulseWorkspaceServiceProvider)
+          .waitForSubmission(
+            submission,
+            cancelToken: cancel,
+            onProgress: (item) {
+              if (mounted && !cancel.isCancelled) {
+                setState(() => _submission = item);
+              }
+            },
+          );
+    } catch (error) {
+      if (mounted && !(error is DioException && CancelToken.isCancel(error))) {
+        _showMessage(
+          error is TimeoutException
+              ? error.message ?? 'Bài vẫn đang chấm.'
+              : tutorErrorMessage(error),
+        );
+      }
+    }
+  }
+
+  Future<void> _handleWorkspaceError(Object error) async {
+    if (error is DioException &&
+        error.response?.statusCode == 409 &&
+        error.response?.data is Map &&
+        error.response?.data['code'] == 'REVISION_CONFLICT') {
+      await _persistLocalDraft();
+      if (!mounted) return;
+      final reload = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Bài làm đã thay đổi trên máy chủ'),
+          content: const Text(
+            'Bản nháp trên điện thoại được giữ lại. Tải phiên bản mới để đồng bộ revision trước khi lưu lại bản nháp của bạn.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Giữ bản nháp'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Đồng bộ lại'),
+            ),
+          ],
+        ),
+      );
+      if (reload == true && mounted) await _loadWorkspace();
+    } else {
+      _showMessage(
+        error is TimeoutException
+            ? error.message ?? 'Máy chủ vẫn đang xử lý.'
+            : tutorErrorMessage(error),
+      );
     }
   }
 
@@ -820,10 +965,26 @@ class _StudentCodePulseWorkspaceScreenState
 
   void _onCodeChanged() {
     if (_loading || _workspace == null) return;
+    if (_runResult != null) {
+      setState(() => _runResult = null);
+    }
+    _livePublisher?.setActive(
+      ModalRoute.of(context)?.isCurrent == true &&
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed,
+    );
+    _livePublisher?.update(_codeController.text);
     _draftTimer?.cancel();
     _draftTimer = Timer(const Duration(milliseconds: 450), () {
       unawaited(_persistLocalDraft());
     });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _livePublisher?.setActive(
+      state == AppLifecycleState.resumed &&
+          ModalRoute.of(context)?.isCurrent == true,
+    );
   }
 
   Future<void> _persistLocalDraft() async {
@@ -838,7 +999,7 @@ class _StudentCodePulseWorkspaceScreenState
       return;
     }
     try {
-      await _draftStorage.write(workspace.id, _draftForm, {
+      await _draftStorage.write(_draftOwner(workspace.id), _draftForm, {
         'sourceCode': sourceCode,
         'draftAt': DateTime.now().toUtc().toIso8601String(),
       });
@@ -855,7 +1016,7 @@ class _StudentCodePulseWorkspaceScreenState
 
   Future<Map<String, dynamic>?> _readLocalDraft(String workspaceId) async {
     try {
-      return await _draftStorage.read(workspaceId, _draftForm);
+      return await _draftStorage.read(_draftOwner(workspaceId), _draftForm);
     } catch (_) {
       return null;
     }
@@ -863,7 +1024,7 @@ class _StudentCodePulseWorkspaceScreenState
 
   Future<void> _removeLocalDraft(String workspaceId) async {
     try {
-      await _draftStorage.remove(workspaceId, _draftForm);
+      await _draftStorage.remove(_draftOwner(workspaceId), _draftForm);
     } catch (_) {
       // A device-store issue should not make a server save look unsuccessful.
     }
@@ -956,14 +1117,26 @@ class _StudentCodePulseWorkspaceScreenState
                         icon: _running
                             ? const _ButtonProgress()
                             : const Icon(Icons.play_arrow_rounded),
-                        label: const Text('Chạy'),
+                        label: Text(
+                          _running
+                              ? (_executionState == 'QUEUED'
+                                    ? 'Đang chờ…'
+                                    : 'Đang chạy…')
+                              : 'Chạy',
+                        ),
                       ),
                     ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: OutlinedButton.icon(
                         onPressed:
-                            _saving || _running || _submitting || !_practiceOpen
+                            _saving ||
+                                _running ||
+                                _submitting ||
+                                !_practiceOpen ||
+                                widget.labAssignment == null ||
+                                (_submission != null &&
+                                    !_submission!.isTerminal)
                             ? null
                             : _submit,
                         icon: _submitting
@@ -1135,6 +1308,14 @@ class _StudentCodePulseWorkspaceScreenState
             ).textTheme.bodySmall?.copyWith(color: colors.onSurfaceVariant),
           ),
         ],
+        if (_submission != null && !_submission!.isTerminal) ...[
+          const SizedBox(height: 12),
+          TextButton.icon(
+            onPressed: _loading || _submitting ? null : _loadWorkspace,
+            icon: const Icon(Icons.refresh),
+            label: const Text('Cập nhật trạng thái chấm'),
+          ),
+        ],
         if (_runResult != null) ...[
           const SizedBox(height: 18),
           _ExecutionPanel(result: _runResult!),
@@ -1165,7 +1346,7 @@ class _ExecutionPanel extends StatelessWidget {
     final stdout = result['stdout'] is String ? result['stdout'] as String : '';
     final stderr = result['stderr'] is String ? result['stderr'] as String : '';
     final isSuccess =
-        status == 'COMPLETED' && (passed == null || passed == total);
+        status == 'SUCCESS' && (passed == null || passed == total);
     final results = result['results'];
     final cases = results is List
         ? results.whereType<Map<String, dynamic>>().toList(growable: false)
@@ -1271,11 +1452,20 @@ class _SubmissionPanel extends StatelessWidget {
           foregroundColor: const Color(0xFF137547),
           child: const Icon(Icons.task_alt_rounded),
         ),
-        title: const Text('Đã nộp và chấm xong'),
+        title: Text(switch (submission.status) {
+          'COMPLETED' => 'Đã chấm xong',
+          'INTERNAL_ERROR' => 'Đã nhận bài · Lỗi hệ thống chấm',
+          'JUDGING' => 'Đã nhận bài · Đang chấm',
+          _ => 'Đã nhận bài · Đang chờ chấm',
+        }),
         subtitle: Text(
-          '${submission.passedCount}/${submission.totalCount} test · Điểm ${submission.score}',
+          submission.status == 'COMPLETED'
+              ? '${submission.passedCount}/${submission.totalCount} test · Điểm ${submission.score ?? "Chưa có"}\n${submission.verdict ?? ""}'
+              : 'Mã bài: ${submission.id}',
         ),
-        trailing: Icon(Icons.check_circle, color: colors.primary),
+        trailing: submission.status == 'COMPLETED'
+            ? Icon(Icons.check_circle, color: colors.primary)
+            : Icon(Icons.hourglass_top, color: colors.onSurfaceVariant),
       ),
     );
   }
@@ -1466,7 +1656,7 @@ String _runtimeName(String runtime) => switch (runtime.toUpperCase()) {
 };
 
 String _executionLabel(String status) => switch (status) {
-  'COMPLETED' => 'Chương trình chạy hoàn tất.',
+  'SUCCESS' => 'Chương trình chạy hoàn tất.',
   'FAILED' => 'Một số test chưa đạt.',
   'RUNTIME_ERROR' => 'Chương trình gặp lỗi khi chạy.',
   _ => 'Backend chưa trả trạng thái chạy.',

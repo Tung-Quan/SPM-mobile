@@ -41,19 +41,25 @@ class _ManagerReportsScreenState extends ConsumerState<ManagerReportsScreen> {
     if (coursesState.isLoading ||
         sessionsState.isLoading ||
         registrationsState.isLoading) {
-      return const ManagementLoading();
+      return Scaffold(
+        appBar: AppBar(title: const Text('Báo cáo hoạt động')),
+        body: const ManagementLoading(),
+      );
     }
 
     final error =
         coursesState.error ?? sessionsState.error ?? registrationsState.error;
     if (error != null) {
-      return ManagementError(
-        message: managementErrorMessage(error),
-        onRetry: () {
-          ref.invalidate(managerCoursesProvider);
-          ref.invalidate(managerSessionsProvider);
-          ref.invalidate(managerRegistrationsProvider);
-        },
+      return Scaffold(
+        appBar: AppBar(title: const Text('Báo cáo hoạt động')),
+        body: ManagementError(
+          message: managementErrorMessage(error),
+          onRetry: () {
+            ref.invalidate(managerCoursesProvider);
+            ref.invalidate(managerSessionsProvider);
+            ref.invalidate(managerRegistrationsProvider);
+          },
+        ),
       );
     }
 
@@ -82,120 +88,128 @@ class _ManagerReportsScreenState extends ConsumerState<ManagerReportsScreen> {
         )
         .toList(growable: false);
 
-    return RefreshIndicator(
-      onRefresh: _refresh,
-      child: ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(20, 20, 20, 30),
-        children: [
-          const ManagementPageHeader(
-            title: 'Báo cáo hoạt động',
-            subtitle: 'Tổng hợp từ khóa học, lịch và đăng ký backend trả về.',
-          ),
-          const _ReportScopeNotice(),
-          const SizedBox(height: 16),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final columns = constraints.maxWidth >= 640 ? 4 : 2;
-              return GridView.count(
-                crossAxisCount: columns,
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                mainAxisSpacing: 9,
-                crossAxisSpacing: 9,
-                childAspectRatio: columns == 2 ? 1.55 : 1.4,
-                children: [
-                  _MetricCard(
-                    label: 'Khóa học',
-                    value: courses.length,
-                    icon: Icons.menu_book_outlined,
-                  ),
-                  _MetricCard(
-                    label: 'Buổi học',
-                    value: sessions.length,
-                    icon: Icons.event_note_outlined,
-                  ),
-                  _MetricCard(
-                    label: 'Đang chờ',
-                    value: pending,
-                    icon: Icons.hourglass_top_rounded,
-                  ),
-                  _MetricCard(
-                    label: 'Đã xử lý',
-                    value: approved + declined,
-                    icon: Icons.fact_check_outlined,
-                  ),
-                ],
-              );
-            },
-          ),
-          const SizedBox(height: 22),
-          Text(
-            'Theo khóa học',
-            style: Theme.of(
-              context,
-            ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
-          ),
-          const SizedBox(height: 10),
-          TextField(
-            controller: _search,
-            onChanged: (value) => setState(() => _query = value),
-            decoration: InputDecoration(
-              hintText: 'Tìm tên hoặc mã khóa học',
-              prefixIcon: const Icon(Icons.search_rounded),
-              suffixIcon: _query.isEmpty
-                  ? null
-                  : IconButton(
-                      tooltip: 'Xóa tìm kiếm',
-                      onPressed: () {
-                        _search.clear();
-                        setState(() => _query = '');
-                      },
-                      icon: const Icon(Icons.close_rounded),
-                    ),
-            ),
-          ),
-          const SizedBox(height: 10),
-          if (filteredCourses.isEmpty)
-            const ManagementEmpty(
-              title: 'Không có khóa học phù hợp',
-              message: 'Thử từ khóa khác hoặc tải lại dữ liệu.',
-            )
-          else
-            for (final course in filteredCourses) ...[
-              _CourseReportCard(
-                course: course,
-                sessionCount: sessions
-                    .where((item) => item.courseId == course.id)
-                    .length,
-                registrations: registrations
-                    .where(
-                      (item) => item.subjects.any(
-                        (subject) => subject.id == course.id,
+    return Scaffold(
+      appBar: AppBar(title: const Text('Báo cáo hoạt động')),
+      body: SafeArea(
+        child: RefreshIndicator(
+          onRefresh: _refresh,
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 30),
+            children: [
+              Text(
+                'Tổng hợp từ khóa học, lịch và đăng ký backend trả về.',
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 14),
+              const _ReportScopeNotice(),
+              const SizedBox(height: 16),
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final columns = constraints.maxWidth >= 640 ? 4 : 2;
+                  return GridView.count(
+                    crossAxisCount: columns,
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    mainAxisSpacing: 9,
+                    crossAxisSpacing: 9,
+                    childAspectRatio: columns == 2 ? 1.55 : 1.4,
+                    children: [
+                      _MetricCard(
+                        label: 'Khóa học',
+                        value: courses.length,
+                        icon: Icons.menu_book_outlined,
                       ),
-                    )
-                    .length,
-                onTap: () => Navigator.of(context).push<void>(
-                  MaterialPageRoute<void>(
-                    builder: (_) => ManagerCourseReportScreen(
-                      course: course,
-                      sessionCount: sessions
-                          .where((item) => item.courseId == course.id)
-                          .length,
-                      registrations: registrations
-                          .where(
-                            (item) => item.subjects.any(
-                              (subject) => subject.id == course.id,
-                            ),
-                          )
-                          .toList(growable: false),
-                    ),
-                  ),
+                      _MetricCard(
+                        label: 'Buổi học',
+                        value: sessions.length,
+                        icon: Icons.event_note_outlined,
+                      ),
+                      _MetricCard(
+                        label: 'Đang chờ',
+                        value: pending,
+                        icon: Icons.hourglass_top_rounded,
+                      ),
+                      _MetricCard(
+                        label: 'Đã xử lý',
+                        value: approved + declined,
+                        icon: Icons.fact_check_outlined,
+                      ),
+                    ],
+                  );
+                },
+              ),
+              const SizedBox(height: 22),
+              Text(
+                'Theo khóa học',
+                style: Theme.of(
+                  context,
+                ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _search,
+                onChanged: (value) => setState(() => _query = value),
+                decoration: InputDecoration(
+                  hintText: 'Tìm tên hoặc mã khóa học',
+                  prefixIcon: const Icon(Icons.search_rounded),
+                  suffixIcon: _query.isEmpty
+                      ? null
+                      : IconButton(
+                          tooltip: 'Xóa tìm kiếm',
+                          onPressed: () {
+                            _search.clear();
+                            setState(() => _query = '');
+                          },
+                          icon: const Icon(Icons.close_rounded),
+                        ),
                 ),
               ),
               const SizedBox(height: 10),
+              if (filteredCourses.isEmpty)
+                const ManagementEmpty(
+                  title: 'Không có khóa học phù hợp',
+                  message: 'Thử từ khóa khác hoặc tải lại dữ liệu.',
+                )
+              else
+                for (final course in filteredCourses) ...[
+                  _CourseReportCard(
+                    course: course,
+                    sessionCount: sessions
+                        .where((item) => item.courseId == course.id)
+                        .length,
+                    registrations: registrations
+                        .where(
+                          (item) => item.subjects.any(
+                            (subject) => subject.id == course.id,
+                          ),
+                        )
+                        .length,
+                    onTap: () => Navigator.of(context).push<void>(
+                      MaterialPageRoute<void>(
+                        builder: (_) => ManagerCourseReportScreen(
+                          course: course,
+                          sessionCount: sessions
+                              .where((item) => item.courseId == course.id)
+                              .length,
+                          registrations: registrations
+                              .where(
+                                (item) => item.subjects.any(
+                                  (subject) => subject.id == course.id,
+                                ),
+                              )
+                              .toList(growable: false),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                ],
             ],
-        ],
+          ),
+        ),
       ),
     );
   }

@@ -1,5 +1,10 @@
 # Kiến trúc hệ thống SPM
 
+> **Cập nhật tích hợp mobile:** Nội dung bên dưới là snapshot kiến trúc lịch sử.
+> Mobile hiện dùng API chung từ SPM-frontend với PostgreSQL. Xem
+> [mobile-api-integration.md](mobile-api-integration.md) để biết ranh giới máy chủ,
+> quản lý phiên và hợp đồng CodePulse bất đồng bộ hiện tại.
+
 > Tài liệu được đối chiếu với source trong `SPM-mobile` và sibling repository
 > `SPM-frontend` vào ngày 2026-10-03. Đây là kiến trúc suy ra từ source và các
 > cấu hình deploy; không phải xác nhận trạng thái runtime của máy chủ đang chạy.

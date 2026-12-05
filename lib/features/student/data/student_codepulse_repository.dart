@@ -78,7 +78,9 @@ class StudentCodePulseAssignment {
       constraints: _optionalText(json['constraints']),
       inputFormat: _optionalText(json['inputFormat']),
       outputFormat: _optionalText(json['outputFormat']),
-      starterCode: _optionalText(json['starterCode']),
+      starterCode: json['starterCode'] is String
+          ? json['starterCode'] as String
+          : null,
       examples: examples,
     );
   }
@@ -92,8 +94,10 @@ class StudentCodePulseExample {
 
   factory StudentCodePulseExample.fromJson(Map<String, dynamic> json) =>
       StudentCodePulseExample(
-        input: _optionalText(json['input']) ?? '',
-        output: _optionalText(json['expectedOutput']) ?? '',
+        input: json['input'] is String ? json['input'] as String : '',
+        output: json['expectedOutput'] is String
+            ? json['expectedOutput'] as String
+            : '',
       );
 }
 
@@ -212,6 +216,8 @@ class StudentCodePulseWorkspace {
   const StudentCodePulseWorkspace({
     required this.id,
     required this.sourceCode,
+    this.revision = 0,
+    this.assignmentVersionId,
     this.executionResult,
     this.practiceWindow,
     this.updatedAt,
@@ -220,6 +226,8 @@ class StudentCodePulseWorkspace {
 
   final String id;
   final String sourceCode;
+  final int revision;
+  final String? assignmentVersionId;
   final Map<String, dynamic>? executionResult;
   final Map<String, dynamic>? practiceWindow;
   final DateTime? updatedAt;
@@ -231,6 +239,8 @@ class StudentCodePulseWorkspace {
   }) => StudentCodePulseWorkspace(
     id: id,
     sourceCode: sourceCode ?? this.sourceCode,
+    revision: revision,
+    assignmentVersionId: assignmentVersionId,
     executionResult: executionResult,
     practiceWindow: practiceWindow,
     updatedAt: updatedAt ?? this.updatedAt,
@@ -252,7 +262,15 @@ class StudentCodePulseWorkspace {
         : const <StudentCodePulseHint>[];
     return StudentCodePulseWorkspace(
       id: _requiredText(json, 'id'),
-      sourceCode: _optionalText(json['sourceCode']) ?? '',
+      sourceCode: json['sourceCode'] is String
+          ? json['sourceCode'] as String
+          : '',
+      revision: _integer(json['revision']),
+      assignmentVersionId:
+          _optionalText(json['assignmentVersionId']) ??
+          (problem is Map<String, dynamic>
+              ? _optionalText(problem['assignmentVersionId'])
+              : null),
       updatedAt: _optionalDate(json['updatedAt']),
       executionResult: rawExecution is Map<String, dynamic>
           ? rawExecution
@@ -270,22 +288,53 @@ class StudentCodePulseSubmission {
     required this.totalCount,
     required this.score,
     required this.submittedAt,
+    required this.status,
+    this.verdict,
   });
 
   final String id;
   final int passedCount;
   final int totalCount;
-  final num score;
+  final num? score;
   final DateTime? submittedAt;
+  final String status;
+  final String? verdict;
+  bool get isTerminal => status == 'COMPLETED' || status == 'INTERNAL_ERROR';
 
   factory StudentCodePulseSubmission.fromJson(Map<String, dynamic> json) {
-    final submitted = json['submittedAt'];
+    final submitted = json['acceptedAt'] ?? json['submittedAt'];
+    final judgment = _optionalMap(json['judgment']);
     return StudentCodePulseSubmission(
       id: _requiredText(json, 'id'),
-      passedCount: _integer(json['passedCount']),
-      totalCount: _integer(json['totalCount']),
-      score: json['score'] is num ? json['score'] as num : 0,
+      passedCount: _integer(judgment?['passedCount']),
+      totalCount: _integer(judgment?['totalCount']),
+      score: judgment?['score'] is num ? judgment!['score'] as num : null,
       submittedAt: submitted is String ? DateTime.tryParse(submitted) : null,
+      status: _requiredText(json, 'status'),
+      verdict: _optionalText(judgment?['verdict']),
+    );
+  }
+}
+
+class StudentCodePulseExecution {
+  const StudentCodePulseExecution({
+    required this.id,
+    required this.state,
+    required this.data,
+  });
+  final String id;
+  final String state;
+  final Map<String, dynamic> data;
+  bool get isFinished => state == 'FINISHED';
+  factory StudentCodePulseExecution.fromJson(Map<String, dynamic> json) {
+    final state = _requiredText(json, 'state');
+    if (!['QUEUED', 'RUNNING', 'FINISHED'].contains(state)) {
+      throw FormatException('Unknown execution state: $state');
+    }
+    return StudentCodePulseExecution(
+      id: _requiredText(json, 'id'),
+      state: state,
+      data: Map<String, dynamic>.unmodifiable(json),
     );
   }
 }
@@ -364,27 +413,53 @@ class StudentCodePulseRepository {
   Future<StudentCodePulseWorkspace> saveWorkspace({
     required String workspaceId,
     required String sourceCode,
+    required int baseRevision,
   }) async {
     final response = await _dio.patch<Map<String, dynamic>>(
       '/api/codepulse/workspaces/${Uri.encodeComponent(workspaceId)}',
-      data: {'sourceCode': sourceCode},
+      data: {'sourceCode': sourceCode, 'baseRevision': baseRevision},
     );
     return StudentCodePulseWorkspace.fromJson(
       _item(response.data, 'workspace'),
     );
   }
 
-  Future<StudentCodePulseWorkspace> runCode({
+  Future<StudentCodePulseExecution> runCode({
     required String workspaceId,
     required String sourceCode,
+    required int baseRevision,
+    CancelToken? cancelToken,
   }) async {
     final response = await _dio.post<Map<String, dynamic>>(
       '/api/codepulse/workspaces/${Uri.encodeComponent(workspaceId)}/execute',
-      data: {'sourceCode': sourceCode},
+      data: {
+        'sourceCode': sourceCode,
+        'baseRevision': baseRevision,
+        'mode': 'PUBLIC_TESTS',
+        'stdin': '',
+      },
+      cancelToken: cancelToken,
     );
-    return StudentCodePulseWorkspace.fromJson(
-      _item(response.data, 'workspace'),
+    return StudentCodePulseExecution.fromJson(
+      _item(response.data, 'execution'),
     );
+  }
+
+  Future<StudentCodePulseExecution> getExecution(
+    String id, {
+    CancelToken? cancelToken,
+  }) async {
+    final response = await _dio.get<Map<String, dynamic>>(
+      '/api/codepulse/executions/${Uri.encodeComponent(id)}',
+      cancelToken: cancelToken,
+    );
+    final item = StudentCodePulseExecution.fromJson(
+      _item(response.data, 'execution'),
+    );
+    if (item.id != id) {
+      throw const FormatException('Execution identity changed while polling.');
+    }
+    return item;
   }
 
   Future<StudentCodePulseWorkspace> revealHint({
@@ -401,24 +476,86 @@ class StudentCodePulseRepository {
   }
 
   Future<StudentCodePulseSubmission> submit({
-    required String classroomId,
-    required String assignmentId,
+    required String workspaceId,
+    required String assignmentVersionId,
+    required String requestKey,
     required String sourceCode,
-    String? labId,
-    String? labAssignmentId,
+    CancelToken? cancelToken,
   }) async {
-    final path = labId != null && labAssignmentId != null
-        ? '/api/codepulse/classrooms/${Uri.encodeComponent(classroomId)}'
-              '/labs/${Uri.encodeComponent(labId)}'
-              '/assignments/${Uri.encodeComponent(labAssignmentId)}/submit'
-        : '/api/codepulse/classrooms/${Uri.encodeComponent(classroomId)}'
-              '/assignments/${Uri.encodeComponent(assignmentId)}/submissions';
     final response = await _dio.post<Map<String, dynamic>>(
-      path,
-      data: {'sourceCode': sourceCode},
+      '/api/codepulse/workspaces/${Uri.encodeComponent(workspaceId)}/submissions',
+      data: {
+        'sourceCode': sourceCode,
+        'requestKey': requestKey,
+        'assignmentVersionId': assignmentVersionId,
+      },
+      cancelToken: cancelToken,
     );
     return StudentCodePulseSubmission.fromJson(
       _item(response.data, 'submission'),
+    );
+  }
+
+  Future<StudentCodePulseSubmission> getSubmission(
+    String id, {
+    CancelToken? cancelToken,
+  }) async {
+    final response = await _dio.get<Map<String, dynamic>>(
+      '/api/codepulse/submissions/${Uri.encodeComponent(id)}',
+      cancelToken: cancelToken,
+    );
+    final item = StudentCodePulseSubmission.fromJson(
+      _item(response.data, 'submission'),
+    );
+    if (item.id != id) {
+      throw const FormatException('Submission identity changed while polling.');
+    }
+    return item;
+  }
+
+  Future<List<StudentCodePulseSubmission>> listSubmissions(
+    String workspaceId,
+  ) async {
+    final response = await _dio.get<Map<String, dynamic>>(
+      '/api/codepulse/workspaces/${Uri.encodeComponent(workspaceId)}/submissions',
+    );
+    return _items(
+      response.data,
+      'submissions',
+    ).map(StudentCodePulseSubmission.fromJson).toList();
+  }
+
+  Future<void> publishLiveDraft(
+    String workspaceId,
+    String publisherId,
+    String sourceCode, {
+    required bool claim,
+  }) async {
+    await _dio.post<Object?>(
+      '/api/codepulse/workspaces/${Uri.encodeComponent(workspaceId)}/live-draft',
+      data: {
+        'publisherId': publisherId,
+        'sourceCode': sourceCode,
+        'claim': claim,
+      },
+    );
+  }
+
+  Future<bool> heartbeatLiveDraft(
+    String workspaceId,
+    String publisherId,
+  ) async {
+    final response = await _dio.post<Map<String, dynamic>>(
+      '/api/codepulse/workspaces/${Uri.encodeComponent(workspaceId)}/live-draft/heartbeat',
+      data: {'publisherId': publisherId},
+    );
+    return response.data?['connected'] == true;
+  }
+
+  Future<void> leaveLiveDraft(String workspaceId, String publisherId) async {
+    await _dio.post<Object?>(
+      '/api/codepulse/workspaces/${Uri.encodeComponent(workspaceId)}/live-draft/leave',
+      data: {'publisherId': publisherId},
     );
   }
 }

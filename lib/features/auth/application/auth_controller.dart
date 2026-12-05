@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/security/token_storage.dart';
 import '../../../core/security/session_events.dart';
 import '../../../core/security/draft_storage.dart';
+import '../../../core/config/server_config.dart';
 import '../data/auth_session.dart';
 import 'auth_providers.dart';
 
@@ -19,6 +20,8 @@ class AuthController extends AsyncNotifier<AuthSession?> {
 
   @override
   Future<AuthSession?> build() async {
+    ref.watch(apiBaseUrlProvider);
+    _loginRequestId += 1;
     ref.watch(sessionExpiryProvider);
     final tokenStorage = ref.read(tokenStorageProvider);
 
@@ -49,13 +52,13 @@ class AuthController extends AsyncNotifier<AuthSession?> {
           .login(email: email, password: password);
 
       await _enqueueTokenOperation(() async {
-        if (requestId == _loginRequestId) {
+        if (ref.mounted && requestId == _loginRequestId) {
           await ref
               .read(tokenStorageProvider)
               .saveAccessToken(session.accessToken);
         }
       });
-      if (requestId == _loginRequestId) {
+      if (ref.mounted && requestId == _loginRequestId) {
         ref.read(apiSessionEpochProvider.notifier).advance();
       }
 
@@ -64,7 +67,7 @@ class AuthController extends AsyncNotifier<AuthSession?> {
     });
 
     // Ignore an older request if a newer login or logout happened meanwhile.
-    if (requestId == _loginRequestId) {
+    if (ref.mounted && requestId == _loginRequestId) {
       state = result;
     }
   }

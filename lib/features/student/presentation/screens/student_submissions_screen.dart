@@ -39,134 +39,142 @@ class _StudentSubmissionsScreenState
   Widget build(BuildContext context) {
     final ref = this.ref;
     final state = ref.watch(studentSubmissionsProvider);
-    return state.when(
-      loading: () => const TutorLoadingView(),
-      error: (error, _) => TutorErrorView(
-        message: tutorErrorMessage(error),
-        onRetry: () => ref.invalidate(studentSubmissionsProvider),
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(
+          widget.courseId == null
+              ? 'Bài tập của tôi'
+              : 'Bài nộp trong khóa học',
+        ),
       ),
-      data: (submissions) {
-        final scoped = widget.courseId == null
-            ? submissions
-            : submissions.where((item) => item.courseId == widget.courseId);
-        final assignmentLabels = <String, String>{};
-        for (final item in scoped) {
-          final key = item.assignmentId.isEmpty
-              ? 'title:${item.assignmentTitle}'
-              : item.assignmentId;
-          assignmentLabels.putIfAbsent(key, () => item.assignmentTitle);
-        }
-        final assignmentKeys = assignmentLabels.keys.toList()
-          ..sort(
-            (left, right) => assignmentLabels[left]!.toLowerCase().compareTo(
-              assignmentLabels[right]!.toLowerCase(),
-            ),
-          );
-        final selectedAssignment =
-            assignmentLabels.containsKey(_assignmentFilter)
-            ? _assignmentFilter
-            : '';
-        final sorted =
-            [
-              for (final item in scoped)
-                if (selectedAssignment.isEmpty ||
-                    (item.assignmentId.isEmpty
-                            ? 'title:${item.assignmentTitle}'
-                            : item.assignmentId) ==
-                        selectedAssignment)
-                  item,
-            ]..sort(
-              (a, b) => (b.submittedAt ?? DateTime(0)).compareTo(
-                a.submittedAt ?? DateTime(0),
+      body: state.when(
+        loading: () => const TutorLoadingView(),
+        error: (error, _) => TutorErrorView(
+          message: tutorErrorMessage(error),
+          onRetry: () => ref.invalidate(studentSubmissionsProvider),
+        ),
+        data: (submissions) {
+          final scoped = widget.courseId == null
+              ? submissions
+              : submissions.where((item) => item.courseId == widget.courseId);
+          final assignmentLabels = <String, String>{};
+          for (final item in scoped) {
+            final key = item.assignmentId.isEmpty
+                ? 'title:${item.assignmentTitle}'
+                : item.assignmentId;
+            assignmentLabels.putIfAbsent(key, () => item.assignmentTitle);
+          }
+          final assignmentKeys = assignmentLabels.keys.toList()
+            ..sort(
+              (left, right) => assignmentLabels[left]!.toLowerCase().compareTo(
+                assignmentLabels[right]!.toLowerCase(),
               ),
             );
-        return RefreshIndicator(
-          onRefresh: () => ref.refresh(studentSubmissionsProvider.future),
-          child: ListView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
-            children: [
-              Text(
-                selectedAssignment.isNotEmpty
-                    ? 'Bài nộp · ${assignmentLabels[selectedAssignment]}'
-                    : widget.courseId == null
-                    ? 'Bài tập của tôi'
-                    : 'Bài nộp trong khóa học',
-                style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                  fontWeight: FontWeight.w800,
+          final selectedAssignment =
+              assignmentLabels.containsKey(_assignmentFilter)
+              ? _assignmentFilter
+              : '';
+          final sorted =
+              [
+                for (final item in scoped)
+                  if (selectedAssignment.isEmpty ||
+                      (item.assignmentId.isEmpty
+                              ? 'title:${item.assignmentTitle}'
+                              : item.assignmentId) ==
+                          selectedAssignment)
+                    item,
+              ]..sort(
+                (a, b) => (b.submittedAt ?? DateTime(0)).compareTo(
+                  a.submittedAt ?? DateTime(0),
                 ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'Backend chỉ trả bài của tài khoản đang đăng nhập. Hiện ứng dụng nhận liên kết bài làm; chưa có API tải tệp lên.',
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                ),
-              ),
-              const SizedBox(height: 18),
-              if (assignmentKeys.length > 1) ...[
-                DropdownButtonFormField<String>(
-                  initialValue: selectedAssignment.isEmpty
-                      ? '__all__'
-                      : selectedAssignment,
-                  decoration: const InputDecoration(
-                    labelText: 'Bài tập',
-                    prefixIcon: Icon(Icons.assignment_outlined),
-                  ),
-                  items: [
-                    const DropdownMenuItem(
-                      value: '__all__',
-                      child: Text('Tất cả bài tập'),
+              );
+          return RefreshIndicator(
+            onRefresh: () => ref.refresh(studentSubmissionsProvider.future),
+            child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
+              children: [
+                if (selectedAssignment.isNotEmpty) ...[
+                  Text(
+                    'Bài nộp · ${assignmentLabels[selectedAssignment]}',
+                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.w800,
                     ),
-                    for (final key in assignmentKeys)
-                      DropdownMenuItem(
-                        value: key,
-                        child: Text(
-                          assignmentLabels[key]!,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                  ],
-                  onChanged: (value) => setState(
-                    () => _assignmentFilter =
-                        value == '__all__' || value == null ? '' : value,
                   ),
-                ),
-                const SizedBox(height: 14),
-              ],
-              if (sorted.isEmpty)
-                SizedBox(
-                  height: 260,
-                  child: TutorEmptyView(
-                    icon: Icons.assignment_outlined,
-                    title: selectedAssignment.isNotEmpty
-                        ? 'Chưa có bài nộp cho bài tập này'
-                        : 'Chưa có bài tập',
-                    message: selectedAssignment.isNotEmpty
-                        ? 'Bài tập này chưa có bản ghi bài nộp trong dữ liệu tài khoản.'
-                        : 'Bài tập sẽ xuất hiện khi khóa học có assignment. Hãy thử đổi bộ lọc nếu danh sách đang bị thu hẹp.',
-                  ),
-                )
-              else
-                for (final submission in sorted) ...[
-                  _SubmissionCard(
-                    submission: submission,
-                    onOpen: () => Navigator.of(context).push<void>(
-                      MaterialPageRoute<void>(
-                        builder: (_) => StudentSubmissionDetailScreen(
-                          submissionId: submission.id,
-                        ),
-                      ),
-                    ),
-                    onSubmit: () => _openSubmitSheet(context, ref, submission),
-                  ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 6),
                 ],
-            ],
-          ),
-        );
-      },
+                Text(
+                  'Backend chỉ trả bài của tài khoản đang đăng nhập. Hiện ứng dụng nhận liên kết bài làm; chưa có API tải tệp lên.',
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 18),
+                if (assignmentKeys.length > 1) ...[
+                  DropdownButtonFormField<String>(
+                    initialValue: selectedAssignment.isEmpty
+                        ? '__all__'
+                        : selectedAssignment,
+                    decoration: const InputDecoration(
+                      labelText: 'Bài tập',
+                      prefixIcon: Icon(Icons.assignment_outlined),
+                    ),
+                    items: [
+                      const DropdownMenuItem(
+                        value: '__all__',
+                        child: Text('Tất cả bài tập'),
+                      ),
+                      for (final key in assignmentKeys)
+                        DropdownMenuItem(
+                          value: key,
+                          child: Text(
+                            assignmentLabels[key]!,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                    ],
+                    onChanged: (value) => setState(
+                      () => _assignmentFilter =
+                          value == '__all__' || value == null ? '' : value,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                ],
+                if (sorted.isEmpty)
+                  SizedBox(
+                    height: 260,
+                    child: TutorEmptyView(
+                      icon: Icons.assignment_outlined,
+                      title: selectedAssignment.isNotEmpty
+                          ? 'Chưa có bài nộp cho bài tập này'
+                          : 'Chưa có bài tập',
+                      message: selectedAssignment.isNotEmpty
+                          ? 'Bài tập này chưa có bản ghi bài nộp trong dữ liệu tài khoản.'
+                          : 'Bài tập sẽ xuất hiện khi khóa học có assignment. Hãy thử đổi bộ lọc nếu danh sách đang bị thu hẹp.',
+                    ),
+                  )
+                else
+                  for (final submission in sorted) ...[
+                    _SubmissionCard(
+                      submission: submission,
+                      onOpen: () => Navigator.of(context).push<void>(
+                        MaterialPageRoute<void>(
+                          builder: (_) => StudentSubmissionDetailScreen(
+                            submissionId: submission.id,
+                          ),
+                        ),
+                      ),
+                      onSubmit: () =>
+                          _openSubmitSheet(context, ref, submission),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+              ],
+            ),
+          );
+        },
+      ),
     );
   }
 

@@ -22,10 +22,10 @@ route aliases are grouped below).
 | /schedule | Schedule tab | Student, lecturer, and coordinator/chairman views use the signed-in role. |
 | /schedule/:id | Session card → details | Shows the server session; mutations are enabled only when returned permissions allow them. |
 | /schedule/request | Lecturer or manager schedule → create session | Persists through POST /api/sessions. |
-| /schedule/request/new | Student More → Yêu cầu buổi học | Students submit new-session, makeup, or absence requests to `POST /api/session-requests`; drafts remain account-scoped and local until submitted. The linked request history shows server statuses separately from local drafts. |
-| Session request review | Lecturer/coordinator/chairman More → Yêu cầu buổi học | `GET /api/session-requests` is role-scoped; authorized reviewers can approve or decline pending requests. Approval confirms the request only; creating a dated session remains a separate action in the schedule flow. |
-| /schedule/history | More → Lịch sử buổi học | Reads API sessions and role-scoped session requests, with independent loading/error states and filters for the session list. |
-| /schedule/history/:id | History item → session or request detail sheet | Opens the selected API-backed session or request, including review status and response reason; reviewers process pending requests from Yêu cầu buổi học. |
+| /schedule/request/new | Student More → Yêu cầu buổi học | The form supports new-session, makeup, and absence requests. Unsent drafts remain account-scoped and local. The deployed SPM-frontend API currently returns 404 for `/api/session-requests`, so submit is reported as unavailable and no server record is claimed. |
+| Session request review | Lecturer/coordinator/chairman More → Yêu cầu buổi học | The client has role-scoped review flows, but the deployed SPM-frontend API currently returns 404 for `GET /api/session-requests`; list, approve, and decline cannot be verified or used there. A backend endpoint is required before this flow is live. |
+| /schedule/history | More → Lịch sử buổi học | API sessions load independently. Request history remains unavailable while the deployed API returns 404 for `/api/session-requests`; the screen reports that boundary rather than presenting local drafts as server history. |
+| /schedule/history/:id | History item → session or request detail sheet | Session details are API-backed. Request detail and review status require the missing deployed `/api/session-requests` endpoint and are unavailable there. |
 | /register-session | More → registration screen → create form | Student and lecturer registration forms create API records; managers review records or create course requests. |
 | /registration-history | More → registrations | Own-request or management queue is scoped by role and backend permissions. |
 | /overview | Coordinator/chairman More → Ghép lớp | Shows API sessions grouped by course and pending student/tutor requests with explicit subject, language, format, and location matching; no persisted assignment is claimed. |
@@ -38,9 +38,12 @@ route aliases are grouped below).
 | /statistical/:id | Report card → course report detail | Shows course roster, session, and related-registration counts; links to the course detail. |
 | /system-monitoring | Admin More → Giám sát hệ thống | Checks /api/health only. CPU, memory, uptime, and logs are not exposed by the backend. |
 
-Notifications and chat have interactive More screens based on the web UI.
-The sample notices and contacts are explicitly labeled; read states, groups,
-and message drafts are saved only on this device and are not sent to others.
+Lecturer/admin notifications now load the shared CodePulse notification API,
+case/group evidence and persisted read receipts. The classroom CodePulse tab
+opens API-backed monitoring and read-only live source for a LIVE LAB. Other
+roles see an explicit unsupported notification state. Chat still uses labeled
+local demo contacts and drafts; it is not sent to others. See
+[the integration contract](architecture/mobile-api-integration.md).
 
 ## RAG assistant reference
 

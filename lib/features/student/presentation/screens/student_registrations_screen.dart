@@ -35,22 +35,27 @@ class StudentRegistrationsScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final registrations = ref.watch(studentRegistrationsProvider);
     final courses = ref.watch(studentCoursesProvider);
-    return registrations.when(
-      loading: () => const TutorLoadingView(),
-      error: (error, _) => TutorErrorView(
-        message: tutorErrorMessage(error),
-        onRetry: () => ref.invalidate(studentRegistrationsProvider),
-      ),
-      data: (items) => courses.when(
-        loading: () => const TutorLoadingView(),
-        error: (error, _) => TutorErrorView(
-          message: tutorErrorMessage(error),
-          onRetry: () => ref.invalidate(studentCoursesProvider),
-        ),
-        data: (availableCourses) => _RegistrationList(
-          session: session,
-          items: items,
-          courses: availableCourses,
+    return Scaffold(
+      appBar: AppBar(title: const Text('Đăng ký hỗ trợ học tập')),
+      body: SafeArea(
+        child: registrations.when(
+          loading: () => const TutorLoadingView(),
+          error: (error, _) => TutorErrorView(
+            message: tutorErrorMessage(error),
+            onRetry: () => ref.invalidate(studentRegistrationsProvider),
+          ),
+          data: (items) => courses.when(
+            loading: () => const TutorLoadingView(),
+            error: (error, _) => TutorErrorView(
+              message: tutorErrorMessage(error),
+              onRetry: () => ref.invalidate(studentCoursesProvider),
+            ),
+            data: (availableCourses) => _RegistrationList(
+              session: session,
+              items: items,
+              courses: availableCourses,
+            ),
+          ),
         ),
       ),
     );
@@ -84,15 +89,8 @@ class _RegistrationList extends ConsumerWidget {
       },
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
         children: [
-          Text(
-            'Đăng ký hỗ trợ học tập',
-            style: Theme.of(
-              context,
-            ).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
-          ),
-          const SizedBox(height: 6),
           Text(
             'Gửi yêu cầu hỗ trợ cho một môn đang học và theo dõi trạng thái xử lý.',
             style: Theme.of(context).textTheme.bodyMedium?.copyWith(

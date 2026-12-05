@@ -63,7 +63,7 @@ class _SessionsListState extends ConsumerState<_SessionsList> {
     final monthKey = '${_visibleMonth.year}-${_visibleMonth.month}';
 
     return Scaffold(
-      backgroundColor: Colors.transparent,
+      backgroundColor: Theme.of(context).colorScheme.surface,
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _openCreateSession,
         icon: const Icon(Icons.add_rounded),

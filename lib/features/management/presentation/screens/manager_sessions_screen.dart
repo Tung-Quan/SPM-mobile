@@ -46,7 +46,7 @@ class _ManagerSessionsScreenState extends ConsumerState<ManagerSessionsScreen> {
             .toList(growable: false);
         final monthKey = '${_visibleMonth.year}-${_visibleMonth.month}';
         return Scaffold(
-          backgroundColor: Colors.transparent,
+          backgroundColor: Theme.of(context).colorScheme.surface,
           floatingActionButton: FloatingActionButton.extended(
             onPressed: () => _createSession(context, ref),
             icon: const Icon(Icons.add_rounded),

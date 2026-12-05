@@ -30,20 +30,25 @@ class _ManagerMatchingScreenState extends ConsumerState<ManagerMatchingScreen> {
   Widget build(BuildContext context) {
     final registrations = ref.watch(managerRegistrationsProvider);
     final sessions = ref.watch(managerSessionsProvider);
-    return registrations.when(
-      loading: () => const ManagementLoading(),
-      error: (error, _) => ManagementError(
-        message: managementErrorMessage(error),
-        onRetry: _reload,
-      ),
-      data: (registrationItems) => sessions.when(
-        loading: () => const ManagementLoading(),
-        error: (error, _) => ManagementError(
-          message: managementErrorMessage(error),
-          onRetry: _reload,
+    return Scaffold(
+      appBar: AppBar(title: const Text('Ghép lớp')),
+      body: SafeArea(
+        child: registrations.when(
+          loading: () => const ManagementLoading(),
+          error: (error, _) => ManagementError(
+            message: managementErrorMessage(error),
+            onRetry: _reload,
+          ),
+          data: (registrationItems) => sessions.when(
+            loading: () => const ManagementLoading(),
+            error: (error, _) => ManagementError(
+              message: managementErrorMessage(error),
+              onRetry: _reload,
+            ),
+            data: (sessionItems) =>
+                _buildWorkspace(context, registrationItems, sessionItems),
+          ),
         ),
-        data: (sessionItems) =>
-            _buildWorkspace(context, registrationItems, sessionItems),
       ),
     );
   }
