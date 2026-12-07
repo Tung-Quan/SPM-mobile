@@ -1,5 +1,10 @@
 # Mobile route coverage
 
+Latest comparison: [07/12/2026 screen audit](qa/2026-12-07-web-mobile-screen-audit.md)
+records web run evidence, pages opened directly, and unverified boundaries.
+The assistant now supports explicit Vietnamese/English voice input and read-aloud;
+see [voice usage and validation](mobile-voice.md).
+
 This map follows the web inventory in SPM-frontend/docs/flutter-mobile-plan/00-system-discovery/web-screen-inventory.md.
 The Flutter app uses a role-aware tab shell and Navigator pages instead of
 copying the web URLs as deep links. It is reconciled against the current
