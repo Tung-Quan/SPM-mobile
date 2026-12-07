@@ -8,6 +8,7 @@
 - Đối chiếu source: 30 đường dẫn trong `SPM-frontend/frontend/src/routeTree.gen.ts` với `docs/mobile-route-coverage.md`, các repository và màn hình Flutter hiện có. Đây không phải chứng nhận tương đương mọi chức năng.
 - Cột “Web trực tiếp” chỉ xác nhận trang đã được mở/đọc bằng browser với tài khoản fixture student/coordinator trong lượt này. Không ngụ ý mutation, lưu dữ liệu, mọi vai trò hoặc mọi trạng thái đều đã được manual test.
 - Mobile: Android Medium Phone; các kiểm tra tự động Flutter dùng API giả ở ranh giới repository/platform. Các trạng thái native cần được phân biệt với kiểm tra giả lập trong test.
+- Kiểm tra local cuối: analyze sạch, **131 Flutter tests pass**, APK debug cài được. Native TTS integration test thật trên Medium Phone **1 pass** (giọng English, utterance hoàn tất). Các màn login, courses, More và assistant đã mở trực tiếp trên Medium Phone. STT lời nói thật và native iOS vẫn chưa xác minh.
 
 ## Từng đường dẫn
 

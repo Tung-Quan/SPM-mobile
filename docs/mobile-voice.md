@@ -35,7 +35,8 @@ mới build. Không tiếp tục build với plugin registrant cũ nếu `pub ge
 do symlink; việc đó có thể tạo APK thiếu registration native dù Gradle vẫn pass.
 
 - Flutter analyze, toàn bộ tests; regression mới cho permission denial, missing locale/voice, partial edit, callbacks sau cancel/dispose, dừng khi background, gửi câu hỏi có xác nhận và đọc/dừng.
-- Android debug APK build và cài trên Medium Phone. Hai service Recognition và Google TTS được package manager phát hiện. Điều đó chưa chứng minh microphone đã nhận dạng lời nói thật.
+- Android debug APK build và cài trên Medium Phone. Hai service Recognition và Google TTS được package manager phát hiện. Native integration test `integration_test/voice_platform_test.dart` **pass** trên Medium Phone: plugin thật được đăng ký, giọng `en-US` khả dụng và utterance hoàn tất. Điều đó chưa chứng minh microphone đã nhận dạng lời nói thật hoặc người nghe chấp nhận chất lượng âm thanh.
+- Chạy lại native smoke khi có thiết bị: `flutter test --no-pub integration_test/voice_platform_test.dart -d emulator-5554`. Thiết bị cần cài giọng English; test không xin quyền micro.
 - Chưa xác nhận chất lượng STT bằng giọng người thật hay chất lượng nghe TTS trên thiết bị vật lý. Không coi kết quả widget fake engine là native audio pass.
 - Flutter SDK hiện cảnh báo `flutter_tts` còn dùng Kotlin Gradle Plugin; build Android hiện vẫn thành công. Cần kiểm tra bản plugin mới khi nâng Flutter sang phiên bản buộc Built-in Kotlin.
 
