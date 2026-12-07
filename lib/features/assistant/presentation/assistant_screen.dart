@@ -1,6 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/voice/voice_controller.dart';
+import '../../../core/voice/dictation_edit.dart';
 import '../../auth/data/auth_session.dart';
 import '../application/assistant_providers.dart';
 import '../data/assistant_knowledge.dart';
@@ -19,23 +23,50 @@ class AssistantScreen extends ConsumerStatefulWidget {
   ConsumerState<AssistantScreen> createState() => _AssistantScreenState();
 }
 
-class _AssistantScreenState extends ConsumerState<AssistantScreen> {
+class _AssistantScreenState extends ConsumerState<AssistantScreen>
+    with WidgetsBindingObserver {
   final _questionController = TextEditingController();
   final _scrollController = ScrollController();
   final _turns = <_AssistantTurn>[];
   bool _sending = false;
+  late VoiceController _voice;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _voice = ref.read(voiceControllerProvider);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // iOS permission dialogs temporarily make the app inactive. Do not cancel
+    // that first permission request; actual background transitions still stop.
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached ||
+        (state == AppLifecycleState.inactive &&
+            _voice.activity != VoiceActivity.preparingInput)) {
+      unawaited(_voice.stop());
+    }
+  }
 
   String get _knowledgeRole =>
       widget.role == UserRole.lecturer ? 'tutor' : 'student';
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    unawaited(_voice.stop());
     _questionController.dispose();
     _scrollController.dispose();
     super.dispose();
   }
 
   Future<void> _send([String? suggestedQuestion]) async {
+    if (_sending || _voice.inputActive) return;
+    await _voice.stop();
+    if (!mounted) return;
     final question = (suggestedQuestion ?? _questionController.text).trim();
     if (question.isEmpty || _sending) return;
 
@@ -98,87 +129,157 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.watch(voiceControllerProvider);
     final knowledgeState = ref.watch(assistantKnowledgeProvider);
     final colors = Theme.of(context).colorScheme;
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Trợ lý hướng dẫn'),
-        actions: [
-          IconButton(
-            tooltip: 'Xóa hội thoại',
-            onPressed: _turns.isEmpty || _sending
-                ? null
-                : () => setState(_turns.clear),
-            icon: const Icon(Icons.delete_outline_rounded),
-          ),
-        ],
-      ),
-      body: SafeArea(
-        child: Column(
-          children: [
-            Container(
-              width: double.infinity,
-              margin: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: colors.secondaryContainer,
-                borderRadius: BorderRadius.circular(16),
+    return ListenableBuilder(
+      listenable: _voice,
+      builder: (context, _) => Scaffold(
+        appBar: AppBar(
+          title: const Text('Trợ lý hướng dẫn'),
+          actions: [
+            IconButton(
+              tooltip: 'Xóa hội thoại',
+              onPressed: _turns.isEmpty || _sending
+                  ? null
+                  : () {
+                      unawaited(_voice.stop());
+                      setState(_turns.clear);
+                    },
+              icon: const Icon(Icons.delete_outline_rounded),
+            ),
+          ],
+        ),
+        body: SafeArea(
+          child: Column(
+            children: [
+              Container(
+                width: double.infinity,
+                margin: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: colors.secondaryContainer,
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      Icons.menu_book_outlined,
+                      color: colors.onSecondaryContainer,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'Trợ lý tra cứu tài liệu theo vai trò. Khi backend hoặc model chưa sẵn sàng, ứng dụng dùng kho tri thức cục bộ. Trợ lý không đọc lịch cá nhân hoặc thực hiện thao tác thay bạn.',
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: colors.onSecondaryContainer,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(
-                    Icons.menu_book_outlined,
-                    color: colors.onSecondaryContainer,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      'Trợ lý tra cứu tài liệu theo vai trò. Khi backend hoặc model chưa sẵn sàng, ứng dụng dùng kho tri thức cục bộ. Trợ lý không đọc lịch cá nhân hoặc thực hiện thao tác thay bạn.',
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: colors.onSecondaryContainer,
+              Expanded(
+                child: knowledgeState.when(
+                  loading: () =>
+                      const Center(child: CircularProgressIndicator()),
+                  error: (error, _) => Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.menu_book_outlined, size: 40),
+                          const SizedBox(height: 12),
+                          const Text('Chưa tải được kho hướng dẫn.'),
+                          const SizedBox(height: 8),
+                          Text(
+                            error.toString(),
+                            textAlign: TextAlign.center,
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                          const SizedBox(height: 12),
+                          OutlinedButton.icon(
+                            onPressed: () =>
+                                ref.invalidate(assistantKnowledgeProvider),
+                            icon: const Icon(Icons.refresh_rounded),
+                            label: const Text('Thử lại'),
+                          ),
+                        ],
                       ),
                     ),
                   ),
+                  data: (_) => _conversation(context),
+                ),
+              ),
+              _voiceControls(context),
+              _composer(context),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _voiceControls(BuildContext context) {
+    final label = switch (_voice.activity) {
+      VoiceActivity.preparingInput => 'Đang mở micro…',
+      VoiceActivity.listening => 'Đang nghe… Bấm dừng khi nói xong.',
+      VoiceActivity.preparingOutput => 'Đang chuẩn bị giọng đọc…',
+      VoiceActivity.speaking => 'Đang đọc câu trả lời…',
+      VoiceActivity.idle => 'Nói để nhập; kiểm tra câu hỏi trước khi gửi.',
+    };
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              DropdownButton<String>(
+                value: _voice.locale,
+                hint: const Text('Ngôn ngữ giọng nói'),
+                onChanged: _voice.active
+                    ? null
+                    : (value) {
+                        if (value != null) _voice.selectLocale(value);
+                      },
+                items: const [
+                  DropdownMenuItem(value: 'vi-VN', child: Text('Tiếng Việt')),
+                  DropdownMenuItem(value: 'en-US', child: Text('English')),
                 ],
               ),
-            ),
-            Expanded(
-              child: knowledgeState.when(
-                loading: () => const Center(child: CircularProgressIndicator()),
-                error: (error, _) => Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.menu_book_outlined, size: 40),
-                        const SizedBox(height: 12),
-                        const Text('Chưa tải được kho hướng dẫn.'),
-                        const SizedBox(height: 8),
-                        Text(
-                          error.toString(),
-                          textAlign: TextAlign.center,
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
-                        const SizedBox(height: 12),
-                        OutlinedButton.icon(
-                          onPressed: () =>
-                              ref.invalidate(assistantKnowledgeProvider),
-                          icon: const Icon(Icons.refresh_rounded),
-                          label: const Text('Thử lại'),
-                        ),
-                      ],
-                    ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    label,
+                    style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ),
-                data: (_) => _conversation(context),
+              ),
+              if (_voice.active)
+                IconButton(
+                  tooltip: 'Dừng giọng nói',
+                  onPressed: _voice.inputActive
+                      ? _voice.finishDictation
+                      : _voice.stop,
+                  icon: const Icon(Icons.stop_circle_outlined),
+                ),
+            ],
+          ),
+          if (_voice.message case final message?)
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                message,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
               ),
             ),
-            _composer(context),
-          ],
-        ),
+        ],
       ),
     );
   }
@@ -221,7 +322,9 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen> {
               child: ActionChip(
                 avatar: const Icon(Icons.arrow_outward_rounded, size: 16),
                 label: Text(prompt),
-                onPressed: _sending ? null : () => _send(prompt),
+                onPressed: _sending || _voice.inputActive
+                    ? null
+                    : () => _send(prompt),
               ),
             ),
         ],
@@ -249,6 +352,15 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen> {
         return _TurnView(
           turn: _turns[index],
           onOpenDestination: widget.onOpenDestination,
+          reading: _voice.speakingId == index.toString(),
+          onRead: () => _voice.read(
+            index.toString(),
+            [
+              _turns[index].reply!.title,
+              _turns[index].reply!.answer,
+              _turns[index].reply!.note,
+            ].whereType<String>().join('. '),
+          ),
         );
       },
     );
@@ -267,6 +379,8 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen> {
               child: TextField(
                 controller: _questionController,
                 enabled: enabled,
+                readOnly: _voice.inputActive,
+                onChanged: (_) => unawaited(_voice.stop()),
                 maxLength: 1000,
                 minLines: 1,
                 maxLines: 4,
@@ -281,11 +395,42 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen> {
               ),
             ),
             const SizedBox(width: 8),
+            IconButton(
+              tooltip: _voice.inputActive
+                  ? 'Dừng nhập giọng nói'
+                  : 'Nhập bằng giọng nói',
+              onPressed: !enabled || (_voice.active && !_voice.inputActive)
+                  ? null
+                  : () {
+                      if (_voice.inputActive) {
+                        unawaited(_voice.finishDictation());
+                      } else if (!_voice.active) {
+                        FocusScope.of(context).unfocus();
+                        final original = _questionController.value;
+                        unawaited(
+                          _voice.startDictation((text) {
+                            if (mounted) {
+                              _questionController.value = applyDictation(
+                                original,
+                                text,
+                              );
+                            }
+                          }),
+                        );
+                      }
+                    },
+              color: _voice.inputActive
+                  ? Theme.of(context).colorScheme.error
+                  : null,
+              icon: Icon(
+                _voice.inputActive ? Icons.mic : Icons.mic_none_rounded,
+              ),
+            ),
             Padding(
               padding: const EdgeInsets.only(bottom: 4),
               child: IconButton.filled(
                 tooltip: 'Gửi câu hỏi',
-                onPressed: enabled ? _send : null,
+                onPressed: enabled && !_voice.inputActive ? _send : null,
                 icon: const Icon(Icons.send_rounded),
               ),
             ),
@@ -304,10 +449,17 @@ class _AssistantTurn {
 }
 
 class _TurnView extends StatelessWidget {
-  const _TurnView({required this.turn, required this.onOpenDestination});
+  const _TurnView({
+    required this.turn,
+    required this.onOpenDestination,
+    required this.reading,
+    required this.onRead,
+  });
 
   final _AssistantTurn turn;
   final ValueChanged<AssistantDestination> onOpenDestination;
+  final bool reading;
+  final VoidCallback onRead;
 
   @override
   Widget build(BuildContext context) {
@@ -375,6 +527,15 @@ class _TurnView extends StatelessWidget {
                       const SizedBox(height: 8),
                     ],
                     SelectableText(reply.answer),
+                    TextButton.icon(
+                      onPressed: onRead,
+                      icon: Icon(
+                        reading
+                            ? Icons.stop_circle_outlined
+                            : Icons.volume_up_outlined,
+                      ),
+                      label: Text(reading ? 'Dừng đọc' : 'Đọc câu trả lời'),
+                    ),
                     if (reply.destination != null &&
                         reply.featureStatus == 'design') ...[
                       const SizedBox(height: 12),
