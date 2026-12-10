@@ -138,11 +138,21 @@ class _StudentCodePulseTabState extends ConsumerState<StudentCodePulseTab> {
   }
 }
 
-class _CodePulseWorkSections extends StatelessWidget {
+class _CodePulseWorkSections extends StatefulWidget {
   const _CodePulseWorkSections({required this.classroom, required this.work});
 
   final StudentCodePulseClassroom classroom;
   final StudentCodePulseClassroomWork work;
+
+  @override
+  State<_CodePulseWorkSections> createState() => _CodePulseWorkSectionsState();
+}
+
+class _CodePulseWorkSectionsState extends State<_CodePulseWorkSections> {
+  String _query = '';
+  bool _showHistory = false;
+  StudentCodePulseClassroom get classroom => widget.classroom;
+  StudentCodePulseClassroomWork get work => widget.work;
 
   @override
   Widget build(BuildContext context) {
@@ -153,6 +163,33 @@ class _CodePulseWorkSections extends StatelessWidget {
     final individualAssignments = work.assignments
         .where((assignment) => !labAssignmentIds.contains(assignment.id))
         .toList(growable: false);
+    final now = DateTime.now();
+    final labs =
+        work.labs
+            .where(
+              (lab) =>
+                  (_showHistory || !lab.isHistorical(now)) &&
+                  '${lab.name} ${lab.description}'.toLowerCase().contains(
+                    _query.toLowerCase(),
+                  ),
+            )
+            .toList()
+          ..sort((a, b) {
+            int rank(StudentCodePulseLab lab) =>
+                switch (lab.displayStatus(now)) {
+                  'LIVE' => 0,
+                  'LIVE_OUTSIDE' => 1,
+                  'PAUSED' => 1,
+                  'SCHEDULED' => 2,
+                  _ => 3,
+                };
+            final order = rank(a).compareTo(rank(b));
+            return order != 0
+                ? order
+                : (b.startAt ?? DateTime(1970)).compareTo(
+                    a.startAt ?? DateTime(1970),
+                  );
+          });
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -183,12 +220,27 @@ class _CodePulseWorkSections extends StatelessWidget {
           title: 'Bài tập trong LAB',
           subtitle: 'Thời hạn mở bài do giảng viên thiết lập.',
         ),
-        if (work.labs.isEmpty)
-          const _InlineEmptyState(message: 'Lớp chưa có buổi LAB nào.')
+        TextField(
+          decoration: const InputDecoration(
+            labelText: 'Tìm LAB',
+            prefixIcon: Icon(Icons.search),
+          ),
+          onChanged: (value) => setState(() => _query = value),
+        ),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Hiện LAB đã kết thúc / đã hủy'),
+          value: _showHistory,
+          onChanged: (value) => setState(() => _showHistory = value),
+        ),
+        if (labs.isEmpty)
+          const _InlineEmptyState(
+            message: 'Không có LAB phù hợp. Thử đổi từ khóa hoặc hiện lịch sử.',
+          )
         else
-          for (var index = 0; index < work.labs.length; index++) ...[
-            _LabCard(classroom: classroom, lab: work.labs[index]),
-            if (index != work.labs.length - 1) const SizedBox(height: 10),
+          for (var index = 0; index < labs.length; index++) ...[
+            _LabCard(classroom: classroom, lab: labs[index]),
+            if (index != labs.length - 1) const SizedBox(height: 10),
           ],
       ],
     );
@@ -298,7 +350,7 @@ class _LabCard extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 8),
-                _LabStatusLabel(status: lab.status),
+                _LabStatusLabel(status: lab.displayStatus(DateTime.now())),
               ],
             ),
             if (lab.assignments.isNotEmpty) ...[
@@ -385,7 +437,11 @@ class _LabAssignmentRow extends StatelessWidget {
                     children: [
                       _RuntimeLabel(runtime: assignment.runtime),
                       const SizedBox(width: 8),
-                      _PracticeAccessLabel(access: assignment.practiceAccess),
+                      _PracticeAccessLabel(
+                        access: lab.canPractice(assignment, DateTime.now())
+                            ? 'OPEN'
+                            : 'CLOSED',
+                      ),
                     ],
                   ),
                 ],
@@ -506,6 +562,7 @@ class _LabStatusLabel extends StatelessWidget {
   Widget build(BuildContext context) {
     final label = switch (status.toUpperCase()) {
       'LIVE' => 'Đang diễn ra',
+      'LIVE_OUTSIDE' => 'Ngoài giờ LAB',
       'PAUSED' => 'Tạm dừng',
       'ENDED' => 'Đã kết thúc',
       'CANCELLED' => 'Đã hủy',
@@ -540,7 +597,7 @@ class _PracticeAccessLabel extends StatelessWidget {
   Widget build(BuildContext context) {
     final open = access.toUpperCase() == 'OPEN';
     return Text(
-      open ? 'Đang mở' : 'Chưa mở / đã đóng',
+      open ? 'Luyện tập mở' : 'Chưa mở / đã đóng',
       style: Theme.of(context).textTheme.labelSmall?.copyWith(
         color: open ? const Color(0xFF137547) : const Color(0xFF58636A),
         fontWeight: FontWeight.w600,
@@ -1135,6 +1192,7 @@ class _StudentCodePulseWorkspaceScreenState
                                 _submitting ||
                                 !_practiceOpen ||
                                 widget.labAssignment == null ||
+                                widget.lab?.status.toUpperCase() != 'LIVE' ||
                                 (_submission != null &&
                                     !_submission!.isTerminal)
                             ? null

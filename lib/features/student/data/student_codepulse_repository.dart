@@ -182,6 +182,31 @@ class StudentCodePulseLab {
   final DateTime? endAt;
   final List<StudentCodePulseLabAssignment> assignments;
 
+  // Practice windows intentionally remain independent of LAB lifecycle.
+  // Only official submission requires LIVE; Save/Run may be used outside LAB.
+  String displayStatus(DateTime now) {
+    final state = status.toUpperCase();
+    if (state == 'LIVE' &&
+        ((startAt != null && now.isBefore(startAt!)) ||
+            (endAt != null && !now.isBefore(endAt!)))) {
+      return 'LIVE_OUTSIDE';
+    }
+    return state;
+  }
+
+  bool isHistorical(DateTime now) =>
+      !assignments.any((assignment) => canPractice(assignment, now)) &&
+      (const {'ENDED', 'CANCELLED'}.contains(status.toUpperCase()) ||
+          (endAt != null && !now.isBefore(endAt!)));
+
+  bool canPractice(StudentCodePulseLabAssignment assignment, DateTime now) =>
+      assignment.practiceAccess.toUpperCase() == 'OPEN' &&
+      (assignment.openAt == null || !now.isBefore(assignment.openAt!)) &&
+      (assignment.closeAt == null || now.isBefore(assignment.closeAt!));
+
+  bool canSubmit(StudentCodePulseLabAssignment assignment, DateTime now) =>
+      status.toUpperCase() == 'LIVE' && canPractice(assignment, now);
+
   factory StudentCodePulseLab.fromJson(Map<String, dynamic> json) {
     final rawAssignments = json['assignments'];
     final assignments = rawAssignments is List

@@ -303,10 +303,12 @@ class _StudentSessionRequestScreenState
               ),
             ),
             const SizedBox(width: 10),
-            OutlinedButton.icon(
-              onPressed: _chooseTime,
-              icon: const Icon(Icons.schedule_rounded),
-              label: Text(_proposedTime.format(context)),
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: _chooseTime,
+                icon: const Icon(Icons.schedule_rounded),
+                label: Text(_proposedTime.format(context)),
+              ),
             ),
           ],
         ),
